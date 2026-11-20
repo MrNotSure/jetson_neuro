@@ -292,7 +292,7 @@ it.
 | `dev_hold` (h) | 50 periods (0.5 s) | decision |
 | `trials` per site and bit | 10 (5 sine, 5 random) | budget (R6.5) |
 | `rates` | 10⁻⁴, 10⁻³, 10⁻² per decision | about 0.3, 3 and 30 faults per 30 s episode |
-| `det_v_max` | 2 rad/s | about 5× the scenarios' peak target rate (0.41 rad/s); the servo's limit is 6 rad/s |
+| `det_v_max` | 3 rad/s | was 2 rad/s, about 5× the scenarios' peak target rate (0.41 rad/s). Changed in T3 (20 Nov) for R4.4: at 2 rad/s the rate check fired on `track-step-v1` seed 3 at k = 2103, where the filter's pan rate reached 2.06 rad/s (2.26 rad/s a period later with the detector off). That is the 5.6° jump A coasts through for 2 periods (`docs/ctl_a.md` §5.1); the update that follows absorbs it as a rate. 3 rad/s is 1.33× the largest rate over the 40 R4.4 runs and half the servo's 6 rad/s limit (`docs/faults_a.md`) |
 | `det_p_max`, `det_pv_max` | 1 rad², 1 (rad/s)² | well above A's initial values (A R5.4) |
 | campaign seed | 20261120 | — |
 

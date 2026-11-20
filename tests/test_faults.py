@@ -630,3 +630,215 @@ def test_r34_short_identical_to_the_measured_code(tmp_path) -> None:
         _, new = _run(testctl.make_controller("classical"), traj, duration=dur)
         assert len(old[traj]) == len(new.rows) == int(round(dur * 100))
         assert _same_rows(old[traj], [_nontiming(r) for r in new.rows]), traj
+
+
+# =========================================================================== #
+# T3: A's detector and recovery (R4)
+# =========================================================================== #
+from test_classical import _establish_track, _obs  # noqa: E402
+
+_DR = FLAG_DETECT | FLAG_RECOVER
+
+
+def _tracking(fault=None, **params) -> tuple[cl.ClassicalController, int]:
+    c = cl.ClassicalController({"detect": 1, **params}, fault=fault)
+    c.reset(_wire(_hello()))
+    k = _establish_track(c)
+    return c, k
+
+
+def _assert_recovered(c: cl.ClassicalController, good) -> None:
+    assert c.state == cl.ACQUIRE and c.coast_n == 0
+    assert c.cmd.tolist() == good and c.cmd_good.tolist() == good
+    assert not c.kf_x.any() and not c.kf_P.any() and not c.pid_i.any()
+    assert not c.pid_u.any() and not c.pid_e.any() and c.pid_k == -1
+
+
+def _bad_cmd(c):
+    c.cmd[0] = c.lim[0] * 1.01
+
+
+_STATE_VIOLATIONS = {
+    "kf_x NaN": lambda c: c.kf_x.__setitem__((0, 0), math.nan),
+    "kf_x pan angle beyond reach": lambda c: c.kf_x.__setitem__((0, 0), math.radians(120.01)),
+    "kf_x tilt angle beyond reach": lambda c: c.kf_x.__setitem__((1, 0), -math.radians(69.01)),
+    "kf_x rate": lambda c: c.kf_x.__setitem__((1, 1), 3.01),
+    "kf_x inf rate": lambda c: c.kf_x.__setitem__((0, 1), -math.inf),
+    "kf_P p00 <= 0": lambda c: c.kf_P.__setitem__((0, 0), 0.0),
+    "kf_P p11 < 0": lambda c: c.kf_P.__setitem__((1, 2), -1e-3),
+    "kf_P p00 > det_p_max": lambda c: c.kf_P.__setitem__((1, 0), 1.01),
+    "kf_P p11 > det_pv_max": lambda c: c.kf_P.__setitem__((0, 2), 1.01),
+    "kf_P not positive semi-definite": lambda c: c.kf_P.__setitem__(
+        (0, 1), 1.001 * math.sqrt(c.kf_P[0, 0] * c.kf_P[0, 2])),
+    "kf_P p01 NaN": lambda c: c.kf_P.__setitem__((1, 1), math.nan),
+    "pid_i beyond i_max": lambda c: c.pid_i.__setitem__(
+        0, (1.0 + 1e-6) * math.radians(2.0) / c.params["ki"]),
+    "pid_i NaN": lambda c: c.pid_i.__setitem__(1, math.nan),
+    "cmd beyond the clamp": _bad_cmd,
+    "cmd NaN": lambda c: c.cmd.__setitem__(1, math.nan),
+}
+
+
+@pytest.mark.parametrize("name", list(_STATE_VIOLATIONS))
+def test_state_check_fires_and_recovers(name) -> None:
+    # R4.1: each check fires on a constructed violation, sets bits 1 and 2,
+    # and recovery leaves A in ACQUIRE with the last good command.
+    c, k = _tracking()
+    good = c.cmd_good.tolist()
+    assert good == c.cmd.tolist() and good != [0.0, 0.0]
+    _STATE_VIOLATIONS[name](c)
+    out = c.step(_obs(k))  # no events: nothing to re-acquire this period
+    assert out[2] == _DR and c.n_recover == 1
+    assert [out[0], out[1]] == good  # ACQUIRE holds the last good command
+    _assert_recovered(c, good)
+
+
+def test_state_checks_pass_at_the_edges_and_in_acquire() -> None:
+    c, k = _tracking()
+    c.kf_x[0, 0] = math.radians(119.99)
+    c.kf_x[1, 1] = -2.99
+    c.pid_i[0] = math.radians(2.0) / c.params["ki"]
+    c.kf_P[0, 1] = math.sqrt(c.kf_P[0, 0] * c.kf_P[0, 2])  # singular, within the margin
+    assert c._state_ok()
+    # In ACQUIRE the filter isn't live: zeros (the episode's start) pass.
+    fresh = cl.ClassicalController({"detect": 1})
+    fresh.reset(_wire(_hello()))
+    flags = [fresh.step(_obs(j))[2] for j in range(5)]
+    assert flags == [0] * 5 and fresh.state == cl.ACQUIRE
+
+
+@pytest.mark.parametrize("elem,bit", [(0, 63), (0, 53), (1, 53), (2, 62), (2, 63)])
+def test_meas_check_discards_the_measurement(elem, bit) -> None:
+    # R4.2: u beyond the sensor (negative, or x4), v beyond it, t outside the
+    # OBS interval; the decision then has no measurement and coasts. (u and v
+    # are about 120 px, so their bit 62 is set and its flip makes them tiny,
+    # which is inside the sensor.)
+    c, k = _tracking()
+    spec = faults.parse_spec(f"meas:k={k},elem={elem},bit={bit}")
+    c.injector = c._fi_meas = faults.Injector(spec, cl.FAULT_SITES["meas"])
+    kf_x, n_inits = c.kf_x.copy(), c.n_inits
+    rng = np.random.default_rng(5)
+    from test_classical import _moving_disc, _noise
+
+    c0, c1 = (110.0 + 2 * k, 100.0 + k), (112.0 + 2 * k, 101.0 + k)
+    out = c.step(_obs(k, _moving_disc(c0, c1, k * 10_000, (k + 1) * 10_000),
+                      _noise(rng, 77, k * 10_000, (k + 1) * 10_000)))
+    assert c.injector.n_applied == 1
+    assert out[2] == FLAG_FAULT | _DR
+    assert c.state == cl.COAST and c.coast_n == 1 and c.n_inits == n_inits
+    assert np.array_equal(c.kf_x, kf_x)  # no update from the discarded value
+
+
+def test_meas_check_bounds() -> None:
+    c, k = _tracking()
+    obs = _obs(k)
+    ok = [(-0.5, -0.5, k * 0.01), (319.5, 239.5, (k + 1) * 0.01 - 1e-9)]
+    bad = [(-0.51, 100.0, k * 0.01), (100.0, 239.51, k * 0.01), (100.0, 100.0, (k + 1) * 0.01),
+           (100.0, 100.0, k * 0.01 - 1e-9), (math.nan, 100.0, k * 0.01)]
+    for u, v, t in ok:
+        c.meas[:] = (u, v, t)
+        assert c._meas_ok(obs), (u, v, t)
+    for u, v, t in bad:
+        c.meas[:] = (u, v, t)
+        assert not c._meas_ok(obs), (u, v, t)
+
+
+@pytest.mark.parametrize("elem,bit,passes", [(0, 62, False), (1, 63, True), (0, 30, True)])
+def test_output_check_replaces_a_bad_command(elem, bit, passes) -> None:
+    # R4.3: a command that isn't finite or lies outside the clamp bounds is
+    # replaced by cmd_good; a flip that leaves it finite and in range passes.
+    c, k = _tracking()
+    good = c.cmd_good.tolist()
+    spec = faults.parse_spec(f"cmd:k={k},elem={elem},bit={bit}")
+    c.injector = faults.Injector(spec, cl.FAULT_SITES["cmd"])
+    out = c.step(_obs(k))  # COAST: a new command from the prediction
+    assert c.state == cl.COAST
+    flipped_cmd = c.injector.log[0][4]
+    if passes:
+        assert out[2] == FLAG_FAULT
+        assert out[elem] == flipped_cmd and c.cmd[elem] == flipped_cmd
+        assert c.cmd_good.tolist() == c.cmd.tolist()  # it passed: the new good command
+    else:
+        assert out[2] == FLAG_FAULT | _DR
+        assert [out[0], out[1]] == good and c.cmd.tolist() == good
+        assert c.cmd_good.tolist() == good  # not updated by a failed decision
+        assert c.n_recover == 0  # the output check replaces, it doesn't reset
+
+
+class _CorruptAt:
+    """Sets A's state at the start of decision k, as a state fault would."""
+
+    def __init__(self, inner, k: int, action) -> None:
+        self.inner, self.k, self.action = inner, k, action
+        self.params = inner.params
+
+    def reset(self, hello):
+        return self.inner.reset(hello)
+
+    def step(self, obs):
+        if obs.k == self.k:
+            self.action(self.inner)
+        return self.inner.step(obs)
+
+
+def test_nan_in_kf_x_with_the_detector_on_recovers_and_keeps_the_target() -> None:
+    nan = lambda c: c.kf_x.__setitem__((0, 0), math.nan)  # noqa: E731
+    ctl = _CorruptAt(cl.ClassicalController({"detect": 1}), 150, nan)
+    res, log = _run(ctl, "sine", duration=3.0)
+    flags = [r["ctl_flags"] for r in log.rows]
+    assert res.status == "completed"
+    assert flags[150] == _DR and sum(1 for f in flags if f) == 1
+    assert ctl.inner.n_recover == 1 and ctl.inner.n_inits >= 2  # re-acquired
+    warm = [r for r in log.rows if r["t_us"] >= 1_000_000]
+    assert all(r["in_fov"] == 1 for r in warm)
+    assert sum(r["cmd_invalid"] for r in log.rows) == 0
+
+
+def test_r44_short_no_false_alarm_and_rows_unchanged() -> None:
+    # R4.4 / R4.5, short version: detect=1 without a fault raises no flag and
+    # leaves every row as detect=0 gives it. Step seed 3 holds the jump A
+    # coasts through at 21 s (docs/ctl_a.md §5.1), where det_v_max = 2 rad/s
+    # fired; the full 40-run check is recorded in docs/faults_a.md.
+    for traj, dur in (("sine", 3.0), ("random", 3.0), ("static", 1.0)):
+        _, on = _run(cl.ClassicalController({"detect": 1}), traj, duration=dur)
+        _, off = _run(cl.ClassicalController(), traj, duration=dur)
+        assert all(r["ctl_flags"] == 0 for r in on.rows)
+        assert _same_rows(on.rows, off.rows), traj
+    from jn_sim.config import resolve_config
+
+    spy_rates = []
+
+    class _Rates:
+        """A with the detector on, recording the filter's largest |rate|."""
+
+        def __init__(self):
+            self.inner = cl.ClassicalController({"detect": 1})
+            self.params = self.inner.params
+
+        def reset(self, hello):
+            return self.inner.reset(hello)
+
+        def step(self, obs):
+            out = self.inner.step(obs)
+            spy_rates.append(float(np.abs(self.inner.kf_x[:, 1]).max()))
+            return out
+
+    cfg = resolve_config(scenario="track-step-v1", seed=3, duration=21.5).config
+    log = MemLogger()
+    link = InProcLink(_Rates())
+    link.controller_meta = {}
+    res = Simulator(cfg, 3).run("lockstep", link, episodes=1, duration_s=21.5, host=Host(),
+                                logger=log)
+    assert res.status == "completed" and len(log.rows) == 2150
+    assert all(r["ctl_flags"] == 0 for r in log.rows)
+    # The filter's rate there exceeds the spec's 2 rad/s, inside det_v_max = 3.
+    assert 2.0 < max(spy_rates) < 3.0  # docs/faults_a.md: 2.26 rad/s at k = 2104
+
+
+def test_detect_parameter_validation() -> None:
+    assert cl.ClassicalController({"detect": 1}).detect is True
+    assert cl.ClassicalController().detect is False
+    with pytest.raises(ValueError, match="detect"):
+        cl.ClassicalController({"detect": 2})
+    with pytest.raises(ValueError, match="det_v_max"):
+        cl.ClassicalController({"det_v_max": 0.0})

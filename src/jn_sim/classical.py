@@ -409,10 +409,18 @@ DEFAULTS: dict[str, Any] = {
     "model_dead_periods": 1,  # setpoint dead time in periods (R3.1)
     "pan_lim_deg": 90.0,  # A's own setpoint clamp (R6.3)
     "tilt_lim_deg": 45.0,
+    # Detector and recovery (spec_faults.md R4), off by default (R4.5)
+    "detect": 0,  # 1: invariant checks on state, measurement and command
+    "det_v_max": 3.0,  # rad/s, bound on |kf_x rate|; was 2.0, see spec_faults.md Defaults
+    "det_p_max": 1.0,  # rad^2, bound on p00
+    "det_pv_max": 1.0,  # (rad/s)^2, bound on p11
 }
-_INT_PARAMS = {"cell", "n_acq", "ms_iter", "n_meas", "coast_max", "model_dead_periods"}
+_INT_PARAMS = {"cell", "n_acq", "ms_iter", "n_meas", "coast_max", "model_dead_periods", "detect"}
 _POSITIVE = {"cell", "n_acq", "r_win", "ms_iter", "n_meas", "r_gate", "sigma_px", "coast_max",
-             "model_wn", "model_zeta", "pan_lim_deg", "tilt_lim_deg"}  # > 0; the rest >= 0
+             "model_wn", "model_zeta", "pan_lim_deg", "tilt_lim_deg",
+             "det_v_max", "det_p_max", "det_pv_max"}  # > 0; the rest >= 0
+_FLAGS_DR = 2 | 4  # CMD flag bits 1 (detector fired) and 2 (recovery applied), sim R8.11
+_DET_REL = 1e-9  # rounding margins of the detector's checks (spec_faults.md R4.1)
 
 
 def f32_bound(limit: float) -> float:
@@ -456,6 +464,8 @@ def effective_params(given: dict[str, Any] | None) -> dict[str, Any]:
         if (key in _POSITIVE and not val > 0) or val < 0:
             bound = "> 0" if key in _POSITIVE else ">= 0"
             raise ValueError(f"{NAME}: parameter {key} must be {bound}, got {val!r}")
+        if key == "detect" and val not in (0, 1):
+            raise ValueError(f"{NAME}: parameter detect must be 0 or 1, got {val!r}")
         out[key] = val
     return out
 
@@ -479,6 +489,12 @@ class ClassicalController:
         self.i_max = math.radians(p["i_max_deg"])
         self.model: ServoModel | None = None
         self.tracker: ClusterTracker | None = None
+        # Detector (spec_faults.md R4): the filter angle's reach is the
+        # setpoint limit plus the half-FOV (30 deg pan, 24 deg tilt).
+        self.detect = p["detect"] == 1
+        self._reach = (math.radians(p["pan_lim_deg"] + 30.0),
+                       math.radians(p["tilt_lim_deg"] + 24.0))
+        self._umax = self._vmax = math.inf  # u, v bounds, set at reset from HELLO
         # Fault injection (spec_faults.md R2, R3). cmd_bitflip is a wrapper
         # (faults.CmdBitflip), not one of A's own sites.
         self.injector: faults.Injector | None = None
@@ -512,9 +528,14 @@ class ClassicalController:
         self.pid_u = np.zeros(2)  # last PID output (rad), held without a measurement
         self.pid_e = np.zeros(2)  # last image error (rad), for the derivative
         self.pid_k = -1  # period of the last PID update; -1 for none since (re-)init
+        # Detector memory (spec_faults.md R4.1): the last command that passed
+        # the output check. Not a fault site (spec_faults.md §2).
+        self.cmd_good = self.cmd.copy()
         # Diagnostics only
         self.n_inits = 0
         self.n_jumps = 0
+        self.n_detect = 0  # decisions in which the detector fired
+        self.n_recover = 0  # state recoveries (R4.1)
 
     def reset(self, hello) -> str:
         p = self.params
@@ -530,6 +551,7 @@ class ClassicalController:
             int(hello.width), int(hello.height), cell=p["cell"], n_acq=p["n_acq"],
             r_win=p["r_win"], ms_iter=p["ms_iter"], n_meas=p["n_meas"], r_gate=p["r_gate"],
         )
+        self._umax, self._vmax = int(hello.width) - 0.5, int(hello.height) - 0.5
         self._episode_state(pan0, tilt0)
         if self.injector is not None:
             self.injector.reset(hello.ctl_seed)  # each episode has its own seed
@@ -539,6 +561,7 @@ class ClassicalController:
     def step(self, obs):
         k = int(obs.k)
         model, trk = self.model, self.tracker
+        flags = 0
         fi = self.injector
         if fi is not None:
             # State sites: the flip lands before anything in this decision
@@ -546,6 +569,9 @@ class ClassicalController:
             fi.begin(k)
             if fi.at_start:
                 fi.hit(getattr(self, fi.name))
+        if self.detect and not self._state_ok():  # spec_faults.md R4.1
+            self._recover()
+            flags = _FLAGS_DR
         model.advance()  # model pose over [kT, (k + 1) T]: OBS_k's interval
         trk.load(obs.events)
 
@@ -582,6 +608,12 @@ class ClassicalController:
             m[2] = c.t_us * 1e-6
             if self._fi_meas is not None:
                 self._fi_meas.hit(m)
+            if self.detect and not self._meas_ok(obs):
+                # spec_faults.md R4.2: discard it; without a measurement the
+                # decision coasts (R5.3), or stays in ACQUIRE.
+                c = None
+                flags = _FLAGS_DR
+                self.n_detect += 1
         if c is not None:
             if init:
                 self._init_track()
@@ -594,7 +626,64 @@ class ClassicalController:
                 self.kf_x[:, 1] = 0.0
             else:
                 self.state = COAST
-        return self._command(k, c is not None)
+        return self._command(k, c is not None, flags)
+
+    # -- detector and recovery (spec_faults.md R4) ------------------------- #
+    def _state_ok(self) -> bool:
+        """R4.1, at the start of a decision after any state fault.
+
+        Every comparison is false for NaN and the bounds are finite, so each
+        check also rejects a non-finite element. The filter (``kf_x``,
+        ``kf_P``) and the PID integrator are checked only with a track (TRACK
+        or COAST): in ACQUIRE they aren't read before the next acquisition
+        rewrites them, and at an episode's start ``kf_P`` is zero, which
+        would fail p00 > 0 (``docs/faults_a.md``). ``cmd`` is checked always:
+        ACQUIRE holds it.
+        """
+        lim = self.lim
+        c0, c1 = self.cmd.tolist()
+        if not (abs(c0) <= lim[0] and abs(c1) <= lim[1]):
+            return False
+        if self.state == ACQUIRE:
+            return True
+        p = self.params
+        (x0, v0), (x1, v1) = self.kf_x.tolist()
+        v_max = p["det_v_max"]
+        if not (abs(x0) <= self._reach[0] and abs(x1) <= self._reach[1]
+                and abs(v0) <= v_max and abs(v1) <= v_max):
+            return False
+        p_max, pv_max = p["det_p_max"], p["det_pv_max"]
+        for p00, p01, p11 in self.kf_P.tolist():
+            if not (0.0 < p00 <= p_max and 0.0 < p11 <= pv_max and math.isfinite(p01)
+                    and p00 * p11 - p01 * p01 >= -_DET_REL * p00 * p11):
+                return False
+        ki = p["ki"]
+        bound = self.i_max * (1.0 + _DET_REL)
+        i0, i1 = self.pid_i.tolist()
+        return math.isfinite(i0) and math.isfinite(i1) and abs(ki * i0) <= bound \
+            and abs(ki * i1) <= bound
+
+    def _meas_ok(self, obs) -> bool:
+        """R4.2: u in [-0.5, W - 0.5], v in [-0.5, H - 0.5], t in [t_start, t_end)."""
+        u, v, t = self.meas.tolist()
+        return (-0.5 <= u <= self._umax and -0.5 <= v <= self._vmax
+                and obs.t_start_us * 1e-6 <= t < obs.t_end_us * 1e-6)
+
+    def _recover(self) -> None:
+        """R4.1: the filter and PID as at an episode's start, ACQUIRE, and the
+        last good command. The servo model stays: the camera didn't move."""
+        self.state = ACQUIRE
+        self.coast_n = 0
+        self.kf_x[:] = 0.0
+        self.kf_P[:] = 0.0
+        self.kf_t = 0.0
+        self.pid_i[:] = 0.0
+        self.pid_u[:] = 0.0
+        self.pid_e[:] = 0.0
+        self.pid_k = -1
+        self.cmd[:] = self.cmd_good
+        self.n_detect += 1
+        self.n_recover += 1
 
     def _measure(self) -> tuple[float, float, float]:
         """World angle of the measurement at the model pose at its time t (R5.2)."""
@@ -641,28 +730,41 @@ class ClassicalController:
         dt = t - self.kf_t
         return x0 + v0 * dt, x1 + v1 * dt
 
-    def _command(self, k: int, measured: bool):
+    def _command(self, k: int, measured: bool, flags: int = 0):
         """Setpoint for CMD_k (R6.1-R6.3), then the ``cmd`` fault point
-        (spec_faults.md R3.2): compute, fault point, store, feed the model,
-        return."""
+        (spec_faults.md R3.2) and the output check (R4.3): compute, fault
+        point, output check, store, feed the model, return."""
         if self.state == ACQUIRE:
             out = self.cmd.tolist()  # hold the last setpoint
         else:
             out = self._setpoint(k, measured)
         fi = self.injector
-        if fi is None:
+        if fi is None and not self.detect:  # the measured code path
             self.cmd[:] = out
             self.model.command(out[0], out[1])
             return out[0], out[1]
         new = self._cmd_new
         new[0] = out[0]
         new[1] = out[1]
-        if fi.name == "cmd":
-            fi.hit(new)
-        flags = fi.end()
+        if fi is not None:
+            if fi.name == "cmd":
+                fi.hit(new)
+            flags |= fi.end()
+        if self.detect:
+            lim = self.lim
+            c0, c1 = new.tolist()
+            if abs(c0) <= lim[0] and abs(c1) <= lim[1]:  # finite and in range (R4.3)
+                passed = True
+            else:
+                new[:] = self.cmd_good
+                flags |= _FLAGS_DR
+                self.n_detect += 1
+                passed = False
         out = new.tolist()
         self.cmd[:] = out  # A's memory keeps the float64 value
         self.model.command(out[0], out[1])
+        if self.detect and passed:
+            self.cmd_good[:] = out  # only after a command that passed
         return _wire_f32(out[0]), _wire_f32(out[1]), flags
 
     def _setpoint(self, k: int, measured: bool) -> list[float]:
