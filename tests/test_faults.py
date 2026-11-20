@@ -1,0 +1,413 @@
+"""spec_faults.md: the fault harness (T1), A's fault sites (T2), A's detector (T3)."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import socket
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from jn_sim import faults, protocol, testctl
+from jn_sim.faults import FaultSpec, FaultSpecError, Injector, Site
+from jn_sim.host import Host
+from jn_sim.link import InProcLink
+from jn_sim.protocol import FLAG_DETECT, FLAG_FAULT, FLAG_RECOVER, Hello, Obs
+from jn_sim.runlog import TIMING_COLUMNS
+from jn_sim.sim import Simulator
+
+from test_sim import MemLogger, _cfg
+
+REPO = Path(__file__).resolve().parents[1]
+W, H = 320, 240
+FX = 277.12812921
+
+
+def _hello(episode=0, pan0=0.0, tilt0=0.0, ctl_seed=1) -> Hello:
+    return Hello(episode, W, H, 10_000, FX, FX, 159.5, 119.5, pan0, tilt0, ctl_seed)
+
+
+def _empty_obs(k: int, episode: int = 0) -> Obs:
+    return Obs(episode, k, k * 10_000, (k + 1) * 10_000, np.zeros(0, dtype=protocol.EVENT_DTYPE))
+
+
+def _nontiming(row: dict) -> dict:
+    return {k: v for k, v in row.items() if k not in TIMING_COLUMNS}
+
+
+def _same_rows(a: list[dict], b: list[dict]) -> bool:
+    """Every non-timing column equal; NaN equals NaN (R3.4, R5.2)."""
+    if len(a) != len(b):
+        return False
+    for ra, rb in zip(a, b):
+        na, nb = _nontiming(ra), _nontiming(rb)
+        for key in na:
+            x, y = na[key], nb[key]
+            if isinstance(x, float) and isinstance(y, float) and math.isnan(x) and math.isnan(y):
+                continue
+            if x != y:
+                return False
+    return True
+
+
+def _run(controller, trajectory="sine", duration=1.0, seed=0, episodes=1):
+    cfg = _cfg(trajectory)
+    log = MemLogger()
+    link = InProcLink(controller)
+    link.controller_meta = {}  # skip provenance's git calls; the rows don't use it
+    res = Simulator(cfg, seed).run("lockstep", link, episodes=episodes,
+                                   duration_s=duration, host=Host(), logger=log)
+    return res, log
+
+
+# =========================================================================== #
+# T1: flips (R1.1, R1.2)
+# =========================================================================== #
+@pytest.mark.parametrize("dtype,utype,width", [(np.float64, np.uint64, 64),
+                                                (np.float32, np.uint32, 32)])
+def test_every_bit_flips_exactly_that_bit_and_twice_restores(dtype, utype, width) -> None:
+    rng = np.random.default_rng(0)
+    values = np.array([1.2, -0.37, 0.0, 3.5e-3, 123.25, -7.0e-5], dtype=dtype)
+    arr = np.stack([values, rng.standard_normal(values.size).astype(dtype)])  # 2-D site
+    for elem in range(arr.size):
+        for bit in range(width):
+            before = arr.copy()
+            faults.flip_bit(arr, elem, bit)
+            diff = before.reshape(-1).view(utype) ^ arr.reshape(-1).view(utype)
+            assert int(diff[elem]) == 1 << bit
+            assert np.count_nonzero(diff) == 1
+            faults.flip_bit(arr, elem, bit)
+            assert np.array_equal(arr.view(utype), before.view(utype))
+
+
+def test_flip_rejects_non_contiguous_and_other_dtypes() -> None:
+    with pytest.raises(ValueError):
+        faults.flip_bit(np.zeros((4, 4))[:, 1], 0, 3)
+    with pytest.raises(TypeError):
+        faults.flip_bit(np.zeros(3, dtype=np.int64), 0, 3)
+
+
+def test_bit_classes() -> None:
+    assert faults.bit_class(63, 64) == "sign" and faults.bit_class(31, 32) == "sign"
+    assert {faults.bit_class(b, 64) for b in range(52, 63)} == {"exponent"}
+    assert {faults.bit_class(b, 32) for b in range(23, 31)} == {"exponent"}
+    assert {faults.bit_class(b, 64) for b in range(52)} == {"mantissa"}
+    assert {faults.bit_class(b, 32) for b in range(23)} == {"mantissa"}
+    with pytest.raises(ValueError):
+        faults.bit_class(32, 32)
+
+
+# =========================================================================== #
+# T1: specs (R2.1)
+# =========================================================================== #
+def test_parse_valid_specs() -> None:
+    s = faults.parse_spec("kf_x:k=1234,elem=2,bit=62")
+    assert (s.site, s.mode, s.k, s.elem, s.bit, s.p) == ("kf_x", "single", 1234, 2, 62, None)
+    assert faults.parse_spec(s.text) == s
+    r = faults.parse_spec("pid_i:p=0.001")
+    assert (r.site, r.mode, r.p) == ("pid_i", "rate", 0.001)
+    assert faults.parse_spec(r.text) == r
+    assert faults.parse_spec(" kf_P : bit=3 , k=0, elem=5 ") == FaultSpec("kf_P", k=0, elem=5, bit=3)
+    assert faults.parse_spec("cmd_bitflip:p=0").p == 0.0
+    assert faults.parse_spec("cmd_bitflip:p=1").p == 1.0
+    assert s.to_dict() == {"spec": "kf_x:k=1234,elem=2,bit=62", "site": "kf_x",
+                           "mode": "single", "k": 1234, "elem": 2, "bit": 62}
+    assert r.to_dict() == {"spec": "pid_i:p=0.001", "site": "pid_i", "mode": "rate", "p": 0.001}
+
+
+@pytest.mark.parametrize("text", [
+    "", "kf_x", "kf_x:", ":p=0.1", "9x:p=0.1", "kf x:p=0.1",
+    "kf_x:k=1,elem=2", "kf_x:k=1,elem=2,bit=3,p=0.1", "kf_x:p=0.1,k=1",
+    "kf_x:k=1,elem=2,bit=3,bit=4", "kf_x:k=1,elem=2,bit=3,foo=1", "kf_x:q=0.1",
+    "kf_x:k=-1,elem=0,bit=0", "kf_x:k=1.0,elem=0,bit=0", "kf_x:k=x,elem=0,bit=0",
+    "kf_x:k=1,elem=0,bit", "kf_x:k=1,,elem=0,bit=0",
+    "kf_x:p=1.5", "kf_x:p=-0.1", "kf_x:p=nan", "kf_x:p=inf", "kf_x:p=abc",
+])
+def test_parse_rejects_invalid_specs(text) -> None:
+    with pytest.raises(FaultSpecError):
+        faults.parse_spec(text)
+
+
+@pytest.mark.parametrize("name,text,match", [
+    ("hold", "kf_x:p=0.1", "unknown site"),
+    ("centroid", "meas:k=1,elem=0,bit=0", "unknown site"),
+    ("hold", "cmd_bitflip:k=1,elem=2,bit=0", "elem 2 out of range"),
+    ("hold", "cmd_bitflip:k=1,elem=0,bit=32", "bit 32 out of range"),
+    ("classical", "nope:p=0.1", "unknown site"),
+])
+def test_spec_checked_against_the_controllers_sites(name, text, match) -> None:
+    with pytest.raises(FaultSpecError, match=match):
+        testctl.make_controller(name, None, fault=faults.parse_spec(text))
+
+
+# =========================================================================== #
+# T1: rate mode (R2.2, R2.3)
+# =========================================================================== #
+_SITE3 = Site("meas", 3, 64, faults.PER_DECISION)
+
+
+def _schedule(inj: Injector, ks, produce) -> dict[int, tuple[int, int]]:
+    """Run decisions ks; produce(k) says whether the site is produced."""
+    arr = np.zeros(3)
+    for k in ks:
+        inj.begin(k)
+        if produce(k):
+            inj.hit(arr)
+        inj.end()
+    return {k: (e, b) for k, e, b, _, _ in inj.log}
+
+
+def test_rate_draws_depend_only_on_seed_site_and_k() -> None:
+    spec = FaultSpec("meas", p=0.3)
+    a = Injector(spec, _SITE3)
+    a.reset(12345)
+    full = _schedule(a, range(200), lambda k: True)
+    assert 40 < len(full) < 80  # about 0.3 * 200
+    # Only even decisions produce the value: the odd draws are dropped, the
+    # even ones are the same.
+    b = Injector(spec, _SITE3)
+    b.reset(12345)
+    half = _schedule(b, range(200), lambda k: k % 2 == 0)
+    assert half == {k: v for k, v in full.items() if k % 2 == 0}
+    assert b.n_dropped == sum(1 for k in full if k % 2 == 1)
+    assert b.n_applied == len(half)
+    # Skipping straight to late decisions gives the same draws there.
+    c = Injector(spec, _SITE3)
+    c.reset(12345)
+    late = sorted(full)[-3:]
+    assert _schedule(c, late, lambda k: True) == {k: full[k] for k in late}
+    # Resetting replays the episode; another ctl_seed or site changes it.
+    a.reset(12345)
+    assert _schedule(a, range(200), lambda k: True) == full
+    a.reset(12346)
+    assert _schedule(a, range(200), lambda k: True) != full
+    other = Injector(FaultSpec("kf_x", p=0.3), Site("kf_x", 3, 64, faults.STATE))
+    other.reset(12345)
+    assert _schedule(other, range(200), lambda k: True) != full
+
+
+def test_rate_seeding_is_stable_across_processes() -> None:
+    # Python's hash() of a string is salted per process; the site's key must
+    # not be (R2.2).
+    code = (
+        "from jn_sim import faults\n"
+        "inj = faults.Injector(faults.FaultSpec('kf_P', p=0.5), faults.Site('kf_P', 6, 64, 'state'))\n"
+        "inj.reset(987654321)\n"
+        "print([inj.draws(k) for k in range(20)])\n"
+    )
+    env = {**os.environ, "PYTHONPATH": "src", "PYTHONHASHSEED": "12345"}
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(REPO), env=env,
+                         capture_output=True, text=True, check=True).stdout
+    inj = Injector(FaultSpec("kf_P", p=0.5), Site("kf_P", 6, 64, faults.STATE))
+    inj.reset(987654321)
+    assert out.strip() == str([inj.draws(k) for k in range(20)])
+
+
+def test_rate_flip_frequency_matches_p() -> None:
+    p, n = 0.01, 100_000
+    inj = Injector(FaultSpec("kf_x", p=p), Site("kf_x", 4, 64, faults.STATE))
+    inj.reset(2026)
+    arr = np.zeros((2, 2))
+    flags = 0
+    for k in range(n):
+        inj.begin(k)
+        inj.hit(arr)
+        flags += inj.end() & FLAG_FAULT
+    se = math.sqrt(n * p * (1 - p))
+    assert abs(inj.n_applied - n * p) < 4 * se
+    assert flags == inj.n_applied and inj.n_dropped == 0
+
+
+def test_single_mode_state_and_per_decision_sites() -> None:
+    arr = np.ones(3)
+    state = Injector(FaultSpec("s", k=5, elem=1, bit=63), Site("s", 3, 64, faults.STATE))
+    flags = []
+    for k in range(10):
+        state.begin(k)
+        state.hit(arr)
+        flags.append(state.end())
+    assert flags == [FLAG_FAULT if k == 5 else 0 for k in range(10)]
+    assert arr.tolist() == [1.0, -1.0, 1.0]
+    # Per-decision: not produced in decisions 5 and 6, so it lands in 7 (R1.3).
+    arr = np.ones(3)
+    per = Injector(FaultSpec("meas", k=5, elem=2, bit=62), _SITE3)
+    flags = []
+    for k in range(10):
+        per.begin(k)
+        if k not in (5, 6):
+            per.hit(arr)
+        flags.append(per.end())
+    assert flags == [FLAG_FAULT if k == 7 else 0 for k in range(10)]
+    assert per.n_applied == 1 and per.n_dropped == 0 and per.log[0][0] == 7
+    assert arr[2] == faults.flipped(1.0, 62)
+
+
+def test_null_fault_flips_twice_and_still_flags() -> None:
+    arr = np.array([0.25, -3.0])
+    inj = Injector(FaultSpec("s", k=2, elem=1, bit=55), Site("s", 2, 64, faults.STATE), repeat=2)
+    out = []
+    for k in range(4):
+        inj.begin(k)
+        inj.hit(arr)
+        out.append(inj.end())
+    assert out == [0, 0, FLAG_FAULT, 0] and arr.tolist() == [0.25, -3.0]
+
+
+# =========================================================================== #
+# T1: cmd_bitflip (R2.5, sim R11.3, R14.1)
+# =========================================================================== #
+def _wire(msg):
+    return protocol.decode_message(protocol.encode_message(msg))
+
+
+def _exchange_all(ctl, n: int, hello=None):
+    """HELLO, then n empty OBS; each CMD through the wire, as InProcLink does."""
+    ctl.reset(_wire(hello or _hello()))
+    out = []
+    for k in range(n):
+        res = ctl.step(_empty_obs(k))
+        flags = res[2] if len(res) == 3 else 0
+        out.append(_wire(protocol.Cmd(0, k, res[0], res[1], flags)))
+    return out
+
+
+def test_cmd_bitflip_on_hold_flips_exactly_the_chosen_bit_once() -> None:
+    hello = _hello(pan0=0.1, tilt0=-0.2)
+    clean = _exchange_all(testctl.make_controller("hold"), 20, hello)
+    for elem in (0, 1):
+        for bit in (0, 11, 22, 23, 30, 31):
+            spec = faults.parse_spec(f"cmd_bitflip:k=7,elem={elem},bit={bit}")
+            ctl = testctl.make_controller("hold", None, fault=spec)
+            got = _exchange_all(ctl, 20, hello)
+            for k, (c0, c1) in enumerate(zip(clean, got)):
+                b0 = [faults.bits(c0.pan, 32), faults.bits(c0.tilt, 32)]
+                b1 = [faults.bits(c1.pan, 32), faults.bits(c1.tilt, 32)]
+                if k == 7:
+                    assert b0[elem] ^ b1[elem] == 1 << bit
+                    assert b0[1 - elem] == b1[1 - elem]
+                    assert c1.flags == FLAG_FAULT
+                else:
+                    assert b0 == b1 and c1.flags == 0
+            # The wrapped controller's state keeps the unflipped command.
+            assert ctl.inner.step(_empty_obs(20)) == (c0.pan, c0.tilt)
+
+
+class _Const:
+    """Returns the same float64 command every decision."""
+
+    params: dict = {}
+
+    def __init__(self, pan: float, tilt: float | None = None) -> None:
+        self.cmd = (pan, pan if tilt is None else tilt)
+
+    def reset(self, hello) -> str:
+        return "const"
+
+    def step(self, obs):
+        return self.cmd
+
+
+@pytest.mark.parametrize("value", [1.2, -0.37, 0.0, 1.5707963, 3.0e-39, 1.0e38, -2.5])
+def test_cmd_bitflip_wire_is_bit_exact_except_signalling_nans(value) -> None:
+    # Every flip arrives bit for bit, except one that makes a signalling NaN:
+    # converting it to a Python float quiets it (bit 22 set), so the wire
+    # carries the quiet NaN. 1.2 with bit 30 flipped is 0x7f99999a and arrives
+    # as 0x7fd9999a. A property of the wire (docs/faults_a.md).
+    sent = faults.bits(float(np.float32(value)), 32)
+    n_snan = 0
+    for elem in (0, 1):
+        for bit in range(32):
+            spec = faults.parse_spec(f"cmd_bitflip:k=0,elem={elem},bit={bit}")
+            cmd = _exchange_all(faults.CmdBitflip(_Const(value), spec), 1)[0]
+            want = sent ^ (1 << bit)
+            got = faults.bits((cmd.pan, cmd.tilt)[elem], 32)
+            assert faults.bits((cmd.pan, cmd.tilt)[1 - elem], 32) == sent
+            exp_ones = (want >> 23) & 0xFF == 0xFF
+            snan = exp_ones and (want & 0x7FFFFF) != 0 and not want & (1 << 22)
+            if snan:
+                n_snan += 1
+                assert got == want | (1 << 22), (hex(want), hex(got))
+            else:
+                assert got == want, (hex(want), hex(got))
+    if value == 1.2:
+        assert n_snan == 2  # bit 30 on either axis
+        assert faults.bits(1.2, 32) ^ (1 << 30) == 0x7F99999A
+
+
+def test_fault_wrapper_loop_p0_p1_and_reruns() -> None:
+    # sim R14.1: with p = 0 the rows equal the unwrapped controller's apart
+    # from timing; reruns flip the same bits; with p = 1 the run completes,
+    # bit 0 is set in every row, and cmd_invalid / cmd_clamped count the rows
+    # whose flipped value was non-finite / out of range.
+    _, base = _run(testctl.make_controller("centroid"), duration=0.5)
+    _, p0 = _run(testctl.make_controller("centroid", fault=faults.parse_spec("cmd_bitflip:p=0")),
+                 duration=0.5)
+    assert _same_rows(base.rows, p0.rows)
+    spec = faults.parse_spec("cmd_bitflip:p=1")
+    # A constant (1.2, 0.3) rad command: flips give NaNs (pan bit 30) and
+    # out-of-range values on both axes.
+    res, p1 = _run(faults.CmdBitflip(_Const(1.2, 0.3), spec), duration=2.0)
+    _, again = _run(faults.CmdBitflip(_Const(1.2, 0.3), spec), duration=2.0)
+    assert res.status == "completed" and _same_rows(p1.rows, again.rows)
+    assert all(r["ctl_flags"] == FLAG_FAULT for r in p1.rows)
+    lim = (math.radians(90.0), math.radians(45.0))
+    bad = [not (math.isfinite(r["cmd_pan"]) and math.isfinite(r["cmd_tilt"])) for r in p1.rows]
+    out = [any(math.isfinite(v) and abs(v) > lim[i] for i, v in
+               enumerate((r["cmd_pan"], r["cmd_tilt"]))) for r in p1.rows]
+    assert [r["cmd_invalid"] for r in p1.rows] == [int(b) for b in bad] and sum(bad) > 0
+    assert [r["cmd_clamped"] for r in p1.rows] == [int(o) for o in out] and sum(out) > 0
+
+
+# =========================================================================== #
+# T1: jn-sim ctl --fault (R2.4, R2.6)
+# =========================================================================== #
+@pytest.mark.parametrize("spec", ["nope:p=0.1", "kf_x:p=0.1", "cmd_bitflip:p=2",
+                                  "cmd_bitflip:k=1,elem=0", "cmd_bitflip:k=1,elem=0,bit=40"])
+def test_ctl_bad_fault_spec_exits_2(spec, capsys) -> None:
+    from jn_sim.__main__ import main
+
+    assert main(["ctl", "--controller", "hold", "--fault", spec, "--listen", "127.0.0.1:0"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("jn-sim ctl: ") and "fault spec" in err
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_ctl_fault_goes_into_meta_json_and_flags(tmp_path) -> None:
+    # jn-sim ctl --fault over TCP: the spec reaches the controller metadata
+    # and meta.json (R2.4), and the flagged row has the flipped command.
+    from jn_sim import ctl, sim_cli
+
+    port = _free_port()
+    spec = "cmd_bitflip:k=5,elem=0,bit=31"
+    args = SimpleNamespace(controller="hold", param=[], fault=spec, once=True,
+                           listen=f"127.0.0.1:{port}", idle_timeout=10.0)
+    th = threading.Thread(target=ctl.main, args=(args,), daemon=True)
+    th.start()
+    run = SimpleNamespace(
+        scenario=None, config=None, set=["run.episode_length_s=0.1"],
+        controller=f"tcp://127.0.0.1:{port}", mode="lockstep", trajectory=None,
+        duration=None, episodes=None, seed=None, view=False, save_events=False,
+        out=str(tmp_path),
+    )
+    assert sim_cli.main(run) == 0
+    th.join(timeout=10)
+    (run_dir,) = tmp_path.iterdir()
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert meta["controller"]["fault"] == faults.parse_spec(spec).to_dict()
+    lines = (run_dir / "periods.csv").read_text().splitlines()
+    head = lines[0].split(",")
+    rows = [dict(zip(head, ln.split(","))) for ln in lines[1:]]
+    assert [r["ctl_flags"] for r in rows] == ["1" if i == 5 else "0" for i in range(10)]
+    assert rows[5]["cmd_pan"] == "-0.0" and rows[4]["cmd_pan"] == "0.0"

@@ -41,8 +41,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # ctl ---------------------------------------------------------------
     p_ctl = sub.add_parser("ctl", help="run a controller server")
-    p_ctl.add_argument("--controller", required=True, metavar="hold|centroid")
+    p_ctl.add_argument("--controller", required=True, metavar="hold|centroid|classical")
     p_ctl.add_argument("--param", action="append", default=[], metavar="KEY=VALUE")
+    p_ctl.add_argument(
+        "--fault",
+        metavar="SPEC",
+        help="inject faults: SITE:k=K,elem=E,bit=B (single) or SITE:p=P (rate); "
+        "cmd_bitflip works with any controller (spec_faults.md R2)",
+    )
     p_ctl.add_argument("--listen", metavar="HOST:PORT")
     p_ctl.add_argument("--once", action="store_true")
     p_ctl.add_argument(

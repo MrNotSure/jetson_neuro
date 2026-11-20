@@ -22,6 +22,7 @@ _SHARED = {
     "jn_sim", "jn_sim.__init__", "jn_sim.__main__", "jn_sim.ctl",
     "jn_sim.link", "jn_sim.protocol", "jn_sim.provenance", "jn_sim.testctl",
     "jn_sim.classical",  # controller A (spec_ctl_a.md R1.3)
+    "jn_sim.faults",  # the fault harness (spec_faults.md R2.7)
 }
 
 
@@ -35,8 +36,12 @@ def _some_events() -> np.ndarray:
     return ev
 
 
-@pytest.mark.parametrize("controller", ["centroid", "classical"])
-def test_ctl_import_boundary_serving_an_episode(controller) -> None:
+@pytest.mark.parametrize("controller,fault", [
+    ("centroid", None), ("classical", None),
+    # T22 / spec_faults.md R2.7: the boundary also holds with --fault.
+    ("hold", "cmd_bitflip:p=0.5"), ("classical", "cmd_bitflip:p=0.5"),
+])
+def test_ctl_import_boundary_serving_an_episode(controller, fault) -> None:
     # Serve one real episode through `python -m jn_sim ctl --once`, then check
     # that sys.modules holds only stdlib + numpy + the shared modules (R1.3,
     # T15). A subprocess with an allowlist, not a denylist (M6).
@@ -47,10 +52,12 @@ def test_ctl_import_boundary_serving_an_episode(controller) -> None:
         "PYTHONDONTWRITEBYTECODE": "1",
         "MPLBACKEND": "Agg",
     }
+    extra = ["--fault", fault] if fault else []
     code = (
         "import sys, json\n"
         "from jn_sim.__main__ import main\n"
-        f"rc = main(['ctl', '--controller', {controller!r}, '--once', '--listen', '127.0.0.1:0'])\n"
+        f"rc = main(['ctl', '--controller', {controller!r}, '--once', '--listen', '127.0.0.1:0']"
+        f" + {extra!r})\n"
         "mods = sorted(m for m in sys.modules\n"
         "              if m == 'jn_sim' or m.startswith('jn_sim.')\n"
         "              or m == 'matplotlib' or m.startswith('matplotlib.'))\n"
@@ -99,6 +106,8 @@ def test_ctl_import_boundary_serving_an_episode(controller) -> None:
     # The registry imports controller A lazily (spec_ctl_a.md R1.2): only the
     # classical path loads it.
     assert ("jn_sim.classical" in loaded) == (controller == "classical")
+    if fault:
+        assert "jn_sim.faults" in loaded
 
 
 def _run_args(**over):

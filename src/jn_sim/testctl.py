@@ -10,6 +10,9 @@ These are fixtures for exercising the loop, not algorithms A-D.
 
 A controller implements ``reset(hello) -> name`` and ``step(obs) -> (pan, tilt)``
 or ``(pan, tilt, flags)`` (R8.1). Standard library + numpy only (R1.3).
+
+:func:`make_controller` is the registry; with a fault spec it wires in the
+fault harness (``faults.py``, spec_faults.md R2.6).
 """
 
 from __future__ import annotations
@@ -86,17 +89,35 @@ class CentroidController:
         return self.pan, self.tilt
 
 
-def make_controller(name: str, params: dict[str, Any] | None = None):
+def make_controller(name: str, params: dict[str, Any] | None = None, fault=None):
+    """Build a controller by name (R8.6), optionally with a fault.
+
+    ``fault`` is a parsed spec (``faults.FaultSpec``) or None
+    (spec_faults.md R2.6). ``cmd_bitflip`` wraps any controller (R2.5); the
+    other sites are the controller's own, so ``hold`` and ``centroid``, which
+    have none, accept only ``cmd_bitflip``. A spec that doesn't fit the
+    controller raises ``ValueError`` (``faults.FaultSpecError``).
+    """
     if name == "hold":
-        return HoldController(params)
-    if name == "centroid":
-        return CentroidController(params)
-    if name == "classical":
+        ctl = HoldController(params)
+        own: dict = {}
+    elif name == "centroid":
+        ctl = CentroidController(params)
+        own = {}
+    elif name == "classical":
         # Controller A (spec_ctl_a.md R1.2), imported lazily so the hold and
         # centroid paths never load it.
         from .classical import ClassicalController
 
-        return ClassicalController(params)
-    raise ValueError(
-        f"unknown controller {name!r} (choose 'hold', 'centroid' or 'classical')"
-    )
+        ctl = ClassicalController(params)
+        own = {}
+    else:
+        raise ValueError(
+            f"unknown controller {name!r} (choose 'hold', 'centroid' or 'classical')"
+        )
+    if fault is None:
+        return ctl
+    from . import faults  # only fault runs load the harness
+
+    faults.check_spec(fault, own, name)
+    return faults.CmdBitflip(ctl, fault)

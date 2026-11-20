@@ -3,9 +3,10 @@
 ``jn-sim ctl`` listens for simulator connections and serves them one after
 another until Ctrl-C; ``--once`` exits after the first connection closes
 (R8.6). Each connection gets a fresh controller instance; ``reset`` runs at each
-HELLO (R8.3). The controller metadata (R8.10) is built once per connection and
-sent in every HELLO_ACK, with ``null`` for the fault and stage-log fields until
-T22 / T23. Timestamps on the controller's monotonic clock go into every CMD
+HELLO (R8.3). The controller metadata (R8.10) is built once, at startup, and
+sent in every HELLO_ACK: its ``fault`` field holds the ``--fault`` spec
+(T22, spec_faults.md R2.4) or ``null``; the stage-log field is ``null`` until
+T23. Timestamps on the controller's monotonic clock go into every CMD
 (R12.2). The server binds ``127.0.0.1`` by default (R9.6).
 
 Imports only the standard library, numpy and the shared modules (R1.3): it must
@@ -183,23 +184,40 @@ def serve(
                 return
 
 
+def parse_fault(text: str | None):
+    """Parse ``--fault SPEC`` (spec_faults.md R2.1); None without the option."""
+    if text is None:
+        return None
+    from . import faults  # only fault runs load the harness
+
+    try:
+        return faults.parse_spec(text)
+    except faults.FaultSpecError as exc:
+        raise CtlUsageError(f"--fault: {exc}") from None
+
+
 def main(args: Any) -> int:
     name = args.controller
     try:
         protocol.validate_controller_name(name)  # R8.7 at startup
         params = parse_params(args.param)
-        # Fail fast on an unknown controller or unknown parameter (R8.6, m3).
-        probe = testctl.make_controller(name, params)
+        fault = parse_fault(getattr(args, "fault", None))
+        # Fail fast on an unknown controller, unknown parameter (R8.6, m3) or a
+        # fault spec that doesn't fit the controller (spec_faults.md R2.1).
+        probe = testctl.make_controller(name, params, fault=fault)
         host, port = parse_listen(args.listen)
     except (CtlUsageError, protocol.ProtocolError, ValueError) as exc:
         print(f"jn-sim ctl: {exc}", file=sys.stderr, flush=True)
         return 2
 
-    # Record the controller's effective parameters, not just what was passed (m3).
-    meta = provenance.controller_metadata(name, probe.params)
+    # Record the controller's effective parameters, not just what was passed
+    # (m3), and the fault spec (spec_faults.md R2.4).
+    meta = provenance.controller_metadata(
+        name, probe.params, fault=None if fault is None else fault.to_dict()
+    )
 
     def factory() -> Any:
-        return testctl.make_controller(name, params)
+        return testctl.make_controller(name, params, fault=fault)
 
     bound: dict[str, Any] = {}
 
