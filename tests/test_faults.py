@@ -842,3 +842,228 @@ def test_detect_parameter_validation() -> None:
         cl.ClassicalController({"detect": 2})
     with pytest.raises(ValueError, match="det_v_max"):
         cl.ClassicalController({"det_v_max": 0.0})
+
+
+# =========================================================================== #
+# T4: the campaign script (R5, R6.3, R6.4)
+# =========================================================================== #
+import importlib.util  # noqa: E402
+import io  # noqa: E402
+import signal  # noqa: E402
+import time  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def fc():
+    spec = importlib.util.spec_from_file_location("fault_campaign", REPO / "scripts" / "fault_campaign.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _pair(n=400, k0=100):
+    zeros = np.zeros(n)
+    twin = {"pan": zeros.copy(), "tilt": zeros.copy(), "in_fov": np.ones(n, dtype=np.int64),
+            "ctl_flags": np.zeros(n, dtype=np.int64), "cmd_invalid": np.zeros(n, dtype=np.int64),
+            "cmd_clamped": np.zeros(n, dtype=np.int64), "ctl_us": zeros.copy()}
+    f = {k: v.copy() for k, v in twin.items()}
+    f["ctl_flags"][k0] = FLAG_FAULT
+    return f, twin
+
+
+def _dev(f, lo, hi, deg):
+    f["pan"][lo:hi] = math.radians(deg)
+
+
+def test_outcome_classification_one_pair_per_class(fc) -> None:
+    # R5.4 on constructed periods pairs (b = 0.1 deg, h = 50).
+    cases = {}
+    f, t = _pair()
+    _dev(f, 100, 150, 0.05)
+    cases["masked"] = (f, t, 0)
+    f, t = _pair()
+    _dev(f, 100, 151, 0.5)
+    cases["recovered"] = (f, t, 51)
+    f, t = _pair()
+    _dev(f, 100, 201, 0.5)
+    f["in_fov"][120:150] = 0
+    cases["lost_reacquired"] = (f, t, 101)
+    f, t = _pair()
+    _dev(f, 100, 400, 0.5)
+    f["in_fov"][120:] = 0
+    cases["lost_not_recovered"] = (f, t, "")
+    f, t = _pair()
+    _dev(f, 100, 400, 0.3)
+    cases["degraded"] = (f, t, "")
+    f, t = _pair()
+    _dev(f, 100, 380, 0.3)  # back in the band for 20 < h periods
+    cases["degraded "] = (f, t, "")
+    for name, (f, t, pers) in cases.items():
+        out = fc.classify(f, t, band_deg=0.1, hold=50)
+        assert out["outcome"] == name.strip(), name
+        assert out["k0"] == 100 and out["persistence"] == pers, name
+    f, t = _pair()
+    f["ctl_flags"][:] = 0
+    assert fc.classify(f, t)["outcome"] == "not_injected"
+    f, t = _pair()
+    assert fc.classify(f, t, crashed=True)["outcome"] == "crash"
+    # The twin out of view too: not an extra loss.
+    f, t = _pair()
+    _dev(f, 100, 400, 0.5)
+    f["in_fov"][120:] = 0
+    t["in_fov"][120:] = 0
+    assert fc.classify(f, t)["outcome"] == "degraded"
+
+
+def test_dev_records_reclassify_exactly_at_any_band(fc) -> None:
+    rng = np.random.default_rng(3)
+    for _ in range(50):
+        f, t = _pair(n=300, k0=50)
+        f["pan"][50:] = np.radians(np.abs(rng.normal(0, 0.3, 250)) * (rng.random() < 0.7))
+        if rng.random() < 0.3:
+            f["in_fov"][200:230] = 0
+        out = fc.classify(f, t, band_deg=0.1, hold=20)
+        recs = json.loads(out["dev_records"])
+        for band in (0.1, 0.3, 0.5, 1.0, 2.0):
+            direct = fc.classify(f, t, band_deg=band, hold=20)
+            got = fc.outcome_at(recs, out["k0"], out["n_periods"], out["extra_losses"],
+                                out["in_view_end"], band, 20)
+            assert got == (direct["outcome"], direct["persistence"]), band
+
+
+def test_detection_latency_and_false_alarms(fc) -> None:
+    flags = np.zeros(50, dtype=np.int64)
+    flags[10] = FLAG_FAULT
+    flags[12] |= FLAG_DETECT | FLAG_RECOVER
+    flags[30] |= FLAG_DETECT  # after the recovery: no fault pending
+    flags[5] |= FLAG_DETECT  # before the fault
+    out = fc.detection(flags, 10)
+    assert (out["det_fired"], out["det_first_k"], out["det_latency"]) == (1, 12, 2)
+    assert out["det_n"] == 3 and out["rec_n"] == 1 and out["det_false"] == 2
+
+
+def test_run_list_layout(fc) -> None:
+    runs = fc.single_runs()
+    single = [r for r in runs if r["kind"] == "single"]
+    assert len(single) == 5 * 64 * 10 * 2 + 32 * 10  # R6.1: 6720
+    assert len({r["run_id"] for r in runs}) == len(runs)
+    for site in ("kf_P", "pid_i", "cmd_bitflip"):
+        g = [r for r in single if r["site"] == site and r["detect"] == 0]
+        n_elem = fc.SITES[site].n_elem
+        for bit in (0, 31):
+            b = [r for r in g if r["bit"] == bit]
+            assert sorted(r["scenario"] for r in b) == ["track-random-v1"] * 5 + ["track-sine-v1"] * 5
+        for sc in fc.SINGLE_SCENARIOS:  # each scenario sees every seed, each element
+            assert {r["seed"] for r in g if r["scenario"] == sc} == set(range(10))
+        counts = [sum(1 for r in g if r["elem"] == e) for e in range(n_elem)]
+        assert max(counts) - min(counts) <= 10
+        # the element isn't tied to the scenario or the seed's parity
+        assert len({(r["elem"], r["scenario"]) for r in g}) == 2 * n_elem
+        assert len({(r["elem"], r["seed"] % 2) for r in g}) == 2 * n_elem
+    # detector off and on share k0; cmd_bitflip only off; k0 in the window
+    on = {(r["site"], r["bit"], r["trial"]): r["fault"] for r in single if r["detect"] == 1}
+    for r in single:
+        if r["detect"] == 0 and r["site"] != "cmd_bitflip":
+            assert on[(r["site"], r["bit"], r["trial"])] == r["fault"]
+        k = faults.parse_spec(r["fault"]).k
+        assert 200 <= k < 2000
+    assert not any(r["site"] == "cmd_bitflip" and r["detect"] for r in single)
+    rate = [r for r in fc.rate_runs() if r["kind"] == "rate"]
+    assert len(rate) == 6 * 3 * 3 * 10 + 5 * 3 * 3 * 10  # R6.2: 990
+    full = fc.with_twins(single)
+    twins = [r for r in full if r["kind"] == "twin"]
+    assert len(twins) == 40 and full[:40] == twins
+
+
+def test_campaign_logger_writes_the_same_bytes(fc, tmp_path) -> None:
+    from jn_sim.config import resolve_config
+    from jn_sim.runlog import RunLogger
+
+    texts = []
+    for i, cls in enumerate((RunLogger, None)):
+        res = resolve_config(scenario="track-sine-v1", seed=1, duration=0.4)
+        cfg = res.config
+        kw = dict(seed=1, scenario=res.scenario, overrides=res.overrides,
+                  scenario_exact=res.scenario_exact, endpoint_type="inproc",
+                  warmup_s=cfg.run.warmup_s, success_in_fov=cfg.run.success_in_fov)
+        if cls is RunLogger:
+            logger = RunLogger(tmp_path / "plain", cfg, **kw)
+        else:
+            logger = fc._CampaignLogger(tmp_path / "camp" / "r1", cfg, **kw)
+        link = InProcLink(cl.ClassicalController())
+        link.controller_meta = {}
+        Simulator(cfg, 1).run("lockstep", link, episodes=1, duration_s=0.4, host=Host(),
+                              logger=logger)
+        if cls is RunLogger:
+            (run_dir,) = (tmp_path / "plain").iterdir()
+            texts.append((run_dir / "periods.csv").read_bytes())
+            plain_summary = json.loads((run_dir / "summary.json").read_text())
+        else:
+            assert not (tmp_path / "camp" / "r1" / "periods.csv").exists()
+            texts.append(logger.csv_text.encode("utf-8"))
+            camp_summary = json.loads((tmp_path / "camp" / "r1" / "summary.json").read_text())
+    # Same layout and line endings, same values apart from the timing columns.
+    lines = [t.decode("utf-8").split("\r\n") for t in texts]
+    assert len(lines[0]) == len(lines[1]) == 42 and lines[0][0] == lines[1][0]
+    assert lines[0][-1] == lines[1][-1] == ""  # both end in \r\n
+    import csv as _csv
+
+    rows = [list(_csv.DictReader(io.StringIO(t.decode("utf-8")))) for t in texts]
+    assert fc.nontiming_equal(rows[0], rows[1]) == (True, "identical")
+    assert plain_summary["overall"]["error"] == camp_summary["overall"]["error"]
+    assert plain_summary["overall"]["mission"] == camp_summary["overall"]["mission"]
+
+
+_TINY = ["--sites", "pid_i", "cmd_bitflip", "--bits", "31", "62", "--trials", "2",
+         "--duration", "0.6", "--window", "20", "40", "--hold", "10", "--detect", "0", "1"]
+
+
+def _campaign(args, out, **kw):
+    cmd = [sys.executable, str(REPO / "scripts" / "fault_campaign.py"), "run", *args,
+           "--out", str(out), "--progress", "1"]
+    return subprocess.Popen(cmd, cwd=str(REPO), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, env={**os.environ, "MPLBACKEND": "Agg"}, **kw)
+
+
+def test_campaign_checks_ctrl_c_and_resume_give_the_same_campaign_csv(fc, tmp_path) -> None:
+    # R5.2 (twin rerun, null faults), R6.3 (run list first), Ctrl-C (runs in
+    # progress marked, kept out of the tables) and resume (skips finished
+    # runs, same campaign.csv).
+    straight = _campaign(["--campaign", "single", *_TINY, "--jobs", "1", "--tag", "a"], tmp_path / "a")
+    out_a = straight.communicate(timeout=300)[0]
+    assert straight.returncode == 0, out_a
+    (da,) = (tmp_path / "a").iterdir()
+    det = json.loads((da / "determinism.json").read_text())
+    assert det["pass"] and det["twin_rerun"]["pass"]
+    assert len([k for k in det if k.startswith("null_")]) == 11
+    runlist = fc._read_csv(da / "runlist.csv")
+    assert len(runlist) == len(fc._read_csv(da / "campaign.csv")) > 10
+
+    # Interrupted with Ctrl-C (SIGINT to the process group, as a terminal
+    # sends it), in a pool of two workers.
+    proc = _campaign(["--campaign", "single", *_TINY, "--jobs", "2", "--tag", "b", "--no-checks"],
+                     tmp_path / "b", start_new_session=True)
+    deadline = time.time() + 120
+    db = None
+    while time.time() < deadline:
+        dirs = list((tmp_path / "b").glob("faults_*")) if (tmp_path / "b").exists() else []
+        if dirs:
+            db = dirs[0]
+            if len(list(db.glob("runs/*/result.json"))) >= 3:
+                break
+        time.sleep(0.05)
+    os.killpg(proc.pid, signal.SIGINT)
+    out_b = proc.communicate(timeout=120)[0]
+    assert proc.returncode == 130, out_b
+    missing = fc._read_csv(db / "incomplete.csv")
+    done = fc._read_csv(db / "campaign.csv")
+    assert missing and done and len(missing) + len(done) == len(runlist)
+    assert {r["run_id"] for r in done}.isdisjoint({r["run_id"] for r in missing})
+    assert all(r["status"] == "completed" for r in done)
+
+    resumed = _campaign(["--resume", str(db), "--jobs", "1"], tmp_path / "unused")
+    out_c = resumed.communicate(timeout=300)[0]
+    assert resumed.returncode == 0, out_c
+    assert "resuming:" in out_c
+    assert (db / "campaign.csv").read_bytes() == (da / "campaign.csv").read_bytes()
+    assert not fc._read_csv(db / "incomplete.csv")
