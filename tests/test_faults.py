@@ -411,3 +411,222 @@ def test_ctl_fault_goes_into_meta_json_and_flags(tmp_path) -> None:
     rows = [dict(zip(head, ln.split(","))) for ln in lines[1:]]
     assert [r["ctl_flags"] for r in rows] == ["1" if i == 5 else "0" for i in range(10)]
     assert rows[5]["cmd_pan"] == "-0.0" and rows[4]["cmd_pan"] == "0.0"
+
+
+# =========================================================================== #
+# T2: A's fault sites (R3)
+# =========================================================================== #
+from jn_sim import classical as cl  # noqa: E402
+
+from test_classical import _record_obs  # noqa: E402
+
+_STATE_SITES = ("kf_x", "kf_P", "pid_i")
+
+
+class _Probe:
+    """Runs controller A over a fixed OBS sequence (open loop) and snapshots
+    each site at its injection point's first use:
+
+    * state sites at ``model.advance``, the first thing after the start-of-
+      decision injection point (R1.3);
+    * ``meas`` at ``_measure``, where the filter and the pose lookup read it;
+    * ``cmd`` at ``model.command``, where A feeds it to its servo model."""
+
+    def __init__(self, ctl) -> None:
+        self.ctl = ctl
+        self.snaps: list[dict] = []
+        self.outs: list = []
+
+    def run(self, obs_list, hello=None):
+        c = self.ctl
+        c.reset(_wire(hello or _hello()))
+        model = c.model
+        adv, cmd, meas = model.advance, model.command, c._measure
+
+        def advance():
+            self.cur["state"] = {n: getattr(c, n).copy() for n in _STATE_SITES}
+            adv()
+
+        def command(pan, tilt):
+            self.cur["cmd"] = np.array([pan, tilt])
+            cmd(pan, tilt)
+
+        def measure():
+            self.cur["meas"] = c.meas.copy()
+            return meas()
+
+        model.advance, model.command, c._measure = advance, command, measure
+        for o in obs_list:
+            self.cur: dict = {}
+            self.outs.append(c.step(o))
+            self.snaps.append(self.cur)
+        return self
+
+
+@pytest.fixture(scope="module")
+def sine_obs():
+    return _record_obs("sine", duration=1.5, seed=0)
+
+
+@pytest.fixture(scope="module")
+def clean_probe(sine_obs):
+    return _Probe(cl.ClassicalController()).run(sine_obs)
+
+
+def _snap(probe, k, site):
+    s = probe.snaps[k]
+    return s["state"][site] if site in _STATE_SITES else s.get(site)
+
+
+@pytest.mark.parametrize("site,elem,bit", [
+    ("meas", 0, 40), ("meas", 1, 51), ("meas", 2, 30),
+    ("kf_x", 0, 45), ("kf_x", 3, 63), ("kf_P", 1, 52), ("kf_P", 5, 20),
+    ("pid_i", 0, 50), ("pid_i", 1, 63), ("cmd", 0, 44), ("cmd", 1, 62),
+])
+def test_single_fault_changes_exactly_that_element_in_that_decision(
+        site, elem, bit, sine_obs, clean_probe) -> None:
+    k = 100  # in TRACK on sine seed 0, with a measurement
+    assert clean_probe.snaps[k].get("meas") is not None and clean_probe.ctl.state != cl.ACQUIRE
+    spec = faults.parse_spec(f"{site}:k={k},elem={elem},bit={bit}")
+    ctl = testctl.make_controller("classical", fault=spec)
+    assert isinstance(ctl, cl.ClassicalController)
+    probe = _Probe(ctl).run(sine_obs)
+    for j in range(k):  # identical up to the fault, no flags
+        assert len(probe.outs[j]) == 3 and probe.outs[j][2] == 0
+        assert probe.outs[j][:2] == clean_probe.outs[j]
+    assert probe.outs[k][2] == FLAG_FAULT
+    a, b = _snap(clean_probe, k, site), _snap(probe, k, site)
+    diff = a.reshape(-1).view(np.uint64) ^ b.reshape(-1).view(np.uint64)
+    assert [int(x) for x in diff] == [1 << bit if i == elem else 0 for i in range(a.size)]
+    for other in ("kf_x", "kf_P", "pid_i"):
+        if other != site:
+            assert np.array_equal(_snap(clean_probe, k, other), _snap(probe, k, other))
+    assert ctl.injector.n_applied == 1 and ctl.injector.log[0][0] == k
+
+
+def test_meas_flip_reaches_the_filter_and_the_pid(sine_obs, clean_probe) -> None:
+    # R1.4 / R3.1: a flip in u is the value the filter update and the PID's
+    # image error use, not a diagnostic copy.
+    k, bit = 100, 48
+    ctl = testctl.make_controller("classical", fault=faults.parse_spec(f"meas:k={k},elem=0,bit={bit}"))
+    probe = _Probe(ctl).run(sine_obs[: k + 1])
+    clean = _Probe(cl.ClassicalController()).run(sine_obs[: k + 1])
+    u_clean, v_clean, _ = clean.snaps[k]["meas"]
+    u_bad = faults.flipped(u_clean, bit)
+    assert abs(u_bad - u_clean) >= 2.0  # a few px
+    # The PID's image error reads the flipped u; tilt is unchanged.
+    assert ctl.pid_e[0] == -math.atan((u_bad - ctl.cx) / ctl.fx)
+    assert ctl.pid_e[1] == clean.ctl.pid_e[1]
+    # The filter update read it too: the pan angle moves by about the flip's
+    # angle (tilt moves only through the geometry's small coupling).
+    d_pan = ctl.kf_x[0, 0] - clean.ctl.kf_x[0, 0]
+    assert d_pan != 0.0 and abs(d_pan) < 2.0 * abs(u_bad - u_clean) / ctl.fx
+    # And a flip in t moves the pose lookup and the filter time.
+    ctl_t = testctl.make_controller("classical", fault=faults.parse_spec(f"meas:k={k},elem=2,bit=40"))
+    _Probe(ctl_t).run(sine_obs[: k + 1])
+    assert ctl_t.kf_t == faults.flipped(clean.ctl.kf_t, 40) and ctl_t.kf_t != clean.ctl.kf_t
+
+
+def test_per_decision_fault_without_measurement_lands_at_the_next(sine_obs, clean_probe) -> None:
+    # R1.3: a meas fault due in a decision without a measurement lands in the
+    # next decision that has one.
+    no_meas = [k for k in range(110, len(sine_obs) - 5) if "meas" not in clean_probe.snaps[k]]
+    assert no_meas, "sine seed 0 coasts in some periods"
+    k = no_meas[0]
+    nxt = next(j for j in range(k, len(sine_obs)) if "meas" in clean_probe.snaps[j])
+    assert nxt > k
+    ctl = testctl.make_controller("classical", fault=faults.parse_spec(f"meas:k={k},elem=1,bit=45"))
+    probe = _Probe(ctl).run(sine_obs)
+    flagged = [j for j, o in enumerate(probe.outs) if o[2] & FLAG_FAULT]
+    assert flagged == [nxt] and ctl.injector.log[0][0] == nxt
+    a, b = clean_probe.snaps[nxt]["meas"], probe.snaps[nxt]["meas"]
+    assert faults.bits(a[1]) ^ faults.bits(b[1]) == 1 << 45 and a[0] == b[0] and a[2] == b[2]
+
+
+def test_cmd_flip_in_acquire_persists_until_a_new_command() -> None:
+    # R3.2: in ACQUIRE A holds its stored command, so a flip there persists.
+    ctl = testctl.make_controller("classical", fault=faults.parse_spec("cmd:k=3,elem=0,bit=62"))
+    outs = _exchange_all(ctl, 8)  # empty OBS: A stays in ACQUIRE
+    assert ctl.state == cl.ACQUIRE
+    assert [c.flags for c in outs] == [0, 0, 0, 1, 0, 0, 0, 0]
+    huge = faults.flipped(0.0, 62)
+    assert ctl.cmd[0] == huge and ctl.cmd[1] == 0.0  # A's memory: the float64 value
+    assert [c.pan for c in outs[3:]] == [huge] * 5  # 2.0, inside float32's range
+
+
+def test_cmd_flip_beyond_float32_reaches_the_wire_as_inf() -> None:
+    # A float64 command beyond the float32 range can't be packed by struct
+    # (OverflowError); it goes out as IEEE conversion makes it, +-inf (sim R8.9).
+    ctl = testctl.make_controller("classical", fault=faults.parse_spec("cmd:k=0,elem=1,bit=62"))
+    ctl.reset(_wire(_hello(tilt0=0.5)))
+    pan, tilt, flags = ctl.step(_empty_obs(0))
+    assert flags == FLAG_FAULT and ctl.cmd[1] == faults.flipped(0.5, 62) > 3.4e38
+    assert tilt == math.inf and pan == 0.0
+    cmd = _wire(protocol.Cmd(0, 0, pan, tilt, flags))
+    assert cmd.tilt == math.inf
+
+
+def test_fault_none_returns_two_tuples_and_rate_mode_resets_per_episode(sine_obs) -> None:
+    c = cl.ClassicalController()
+    c.reset(_wire(_hello()))
+    assert len(c.step(sine_obs[0])) == 2  # the measured code path, untouched
+    spec = faults.parse_spec("pid_i:p=0.05")
+    ctl = testctl.make_controller("classical", fault=spec)
+    a = [o[2] for o in _Probe(ctl).run(sine_obs[:150], _hello(ctl_seed=11)).outs]
+    b = [o[2] for o in _Probe(ctl).run(sine_obs[:150], _hello(ctl_seed=11)).outs]
+    c2 = [o[2] for o in _Probe(ctl).run(sine_obs[:150], _hello(ctl_seed=12)).outs]
+    assert a == b and a != c2 and sum(a) > 0
+
+
+_REF_DRIVER = r"""
+import json, sys
+import jn_sim
+assert jn_sim.__file__.startswith(sys.argv[1]), jn_sim.__file__
+from jn_sim import testctl
+from jn_sim.config import Config
+from jn_sim.host import Host
+from jn_sim.link import InProcLink
+from jn_sim.runlog import TIMING_COLUMNS
+from jn_sim.sim import Simulator
+
+class Log:
+    def __init__(self): self.rows = []
+    def start(self, *a): pass
+    def set_ctl_seed(self, *a): pass
+    def set_achieved_hz(self, *a): pass
+    def log_period(self, row, events): self.rows.append({k: v for k, v in row.items() if k not in TIMING_COLUMNS})
+    def finalize(self, *a): pass
+
+out = {}
+for traj, dur in (("sine", 3.0), ("step", 4.0)):
+    cfg = Config(); cfg.target.trajectory = traj
+    log = Log()
+    link = InProcLink(testctl.make_controller("classical")); link.controller_meta = {}
+    Simulator(cfg, 0).run("lockstep", link, episodes=1, duration_s=dur, host=Host(), logger=log)
+    out[traj] = log.rows
+print(json.dumps(out))
+"""
+
+
+def test_r34_short_identical_to_the_measured_code(tmp_path) -> None:
+    # R3.4, short version: 3 s of sine and 4 s of step (the jump at 3 s),
+    # against the code at 0e32a33 (src/ tree 8a190b7, the measured code),
+    # extracted with git archive. The full check (four v1 scenarios, seeds
+    # 0-9) is recorded in docs/faults_a.md.
+    ref = tmp_path / "ref"
+    ref.mkdir()
+    try:
+        archive = subprocess.run(["git", "archive", "0e32a33", "src"], cwd=str(REPO),
+                                 capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("git or commit 0e32a33 not available")
+    subprocess.run(["tar", "-x", "-C", str(ref)], input=archive, check=True)
+    env = {**os.environ, "PYTHONPATH": str(ref / "src")}
+    proc = subprocess.run([sys.executable, "-c", _REF_DRIVER, str(ref / "src")], cwd=str(tmp_path),
+                          env=env, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    old = json.loads(proc.stdout)
+    for traj, dur in (("sine", 3.0), ("step", 4.0)):
+        _, new = _run(testctl.make_controller("classical"), traj, duration=dur)
+        assert len(old[traj]) == len(new.rows) == int(round(dur * 100))
+        assert _same_rows(old[traj], [_nontiming(r) for r in new.rows]), traj

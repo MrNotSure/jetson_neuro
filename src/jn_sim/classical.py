@@ -18,10 +18,20 @@ This module holds, in the order of the spec's tasks:
   the target's world angle, the ACQUIRE / TRACK / COAST states, and the
   command: filter feedforward with ramp lead plus a PID on the image error.
 
-Fault sites (R1.5) are named attributes of :class:`ClassicalController`:
-``meas`` (the cluster measurement), ``kf_x`` and ``kf_P`` (each axis's filter
-state and covariance), ``pid_i`` (each axis's PID integrator) and ``cmd`` (the
-last command). All are float64 numpy arrays.
+Fault sites (R1.5, spec_faults.md R3) are named float64 arrays of
+:class:`ClassicalController`, listed in :data:`FAULT_SITES` with their element
+order (flat index):
+
+* ``meas`` (per-decision): this decision's cluster measurement u, v (px), t (s).
+  The filter update, the PID's image error and the pose lookup read it, so a
+  flip there is the value A uses (spec_faults.md R1.4, R3.1);
+* ``kf_x`` (state): per axis (pan, tilt) the filter's angle (rad) and rate (rad/s);
+* ``kf_P`` (state): per axis the covariance p00, p01, p11;
+* ``pid_i`` (state): per axis the PID integrator (rad s);
+* ``cmd`` (per-decision, and state in ACQUIRE): the command pan, tilt (rad).
+
+With ``fault=None`` each injection point costs one ``is None`` check
+(spec_faults.md R2.8).
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from . import faults  # shared module (spec_faults.md R2.7)
 from .protocol import EVENT_DTYPE  # shared module (R1.3)
 
 
@@ -355,6 +366,22 @@ def kf_update(x, v, p00, p01, p11, z, r):
 # --------------------------------------------------------------------------- #
 NAME = "classical"
 
+# A's fault sites (spec_faults.md R3). Element order, by flat index:
+#   meas  0 u, 1 v, 2 t
+#   kf_x  0 pan angle, 1 pan rate, 2 tilt angle, 3 tilt rate
+#   kf_P  0-2 pan p00, p01, p11; 3-5 tilt p00, p01, p11
+#   pid_i 0 pan, 1 tilt
+#   cmd   0 pan, 1 tilt
+FAULT_SITES: dict[str, faults.Site] = {
+    "meas": faults.Site("meas", 3, 64, faults.PER_DECISION),
+    "kf_x": faults.Site("kf_x", 4, 64, faults.STATE),
+    "kf_P": faults.Site("kf_P", 6, 64, faults.STATE),
+    "pid_i": faults.Site("pid_i", 2, 64, faults.STATE),
+    # Per-decision, and state in ACQUIRE, where A holds its stored command (R3.2).
+    "cmd": faults.Site("cmd", 2, 64, faults.PER_DECISION),
+}
+_F32_MAX = float(np.finfo(np.float32).max)
+
 ACQUIRE, TRACK, COAST = 0, 1, 2  # track states (R5.3)
 STATE_NAMES = ("ACQUIRE", "TRACK", "COAST")
 
@@ -435,9 +462,13 @@ def effective_params(given: dict[str, Any] | None) -> dict[str, Any]:
 
 class ClassicalController:
     """Controller A (spec_ctl_a.md): ``reset(hello) -> "classical"``,
-    ``step(obs) -> (pan, tilt)``, absolute setpoints in radians (R1.1)."""
+    ``step(obs) -> (pan, tilt)``, absolute setpoints in radians (R1.1).
 
-    def __init__(self, params: dict[str, Any] | None = None) -> None:
+    With a fault (spec_faults.md R2.6), ``step`` returns ``(pan, tilt, flags)``.
+    """
+
+    def __init__(self, params: dict[str, Any] | None = None,
+                 fault: faults.FaultSpec | None = None) -> None:
         self.params: dict[str, Any] = effective_params(params)  # sim R8.10
         p = self.params
         self.d = p["model_dead_periods"]
@@ -448,6 +479,20 @@ class ClassicalController:
         self.i_max = math.radians(p["i_max_deg"])
         self.model: ServoModel | None = None
         self.tracker: ClusterTracker | None = None
+        # Fault injection (spec_faults.md R2, R3). cmd_bitflip is a wrapper
+        # (faults.CmdBitflip), not one of A's own sites.
+        self.injector: faults.Injector | None = None
+        self._fi_meas: faults.Injector | None = None
+        if fault is not None:
+            site = faults.check_spec(fault, FAULT_SITES, NAME)
+            if site.name not in FAULT_SITES:
+                raise faults.FaultSpecError(
+                    f"fault spec {fault.text!r}: {site.name} wraps the controller "
+                    "(testctl.make_controller), it isn't one of A's own sites"
+                )
+            self.injector = faults.Injector(fault, site)
+            if site.name == "meas":
+                self._fi_meas = self.injector
         self._episode_state(0.0, 0.0)
 
     # -- episode state ----------------------------------------------------- #
@@ -455,12 +500,13 @@ class ClassicalController:
         """Everything an episode changes, at its initial value (R1.5)."""
         self.state = ACQUIRE
         self.coast_n = 0  # periods since the last measurement
-        # Fault sites (R1.5)
-        self.meas = np.full(4, math.nan)  # last cluster measurement: u, v (px), n, t (s)
+        # Fault sites (R1.5, spec_faults.md R3)
+        self.meas = np.full(3, math.nan)  # this decision's measurement: u, v (px), t (s)
         self.kf_x = np.zeros((2, 2))  # per axis (pan, tilt): angle (rad), rate (rad/s)
         self.kf_P = np.zeros((2, 3))  # per axis: covariance p00, p01, p11
         self.pid_i = np.zeros(2)  # per axis: integral of the image error (rad s)
         self.cmd = np.array([pan0, tilt0], dtype=np.float64)  # last command (rad)
+        self._cmd_new = np.zeros(2)  # this decision's command at its fault point (R3.2)
         # Other filter and PID state
         self.kf_t = 0.0  # time of the filter state (s)
         self.pid_u = np.zeros(2)  # last PID output (rad), held without a measurement
@@ -485,20 +531,29 @@ class ClassicalController:
             r_win=p["r_win"], ms_iter=p["ms_iter"], n_meas=p["n_meas"], r_gate=p["r_gate"],
         )
         self._episode_state(pan0, tilt0)
+        if self.injector is not None:
+            self.injector.reset(hello.ctl_seed)  # each episode has its own seed
         return NAME
 
     # -- one decision ------------------------------------------------------ #
     def step(self, obs):
         k = int(obs.k)
         model, trk = self.model, self.tracker
+        fi = self.injector
+        if fi is not None:
+            # State sites: the flip lands before anything in this decision
+            # reads the value (spec_faults.md R1.3).
+            fi.begin(k)
+            if fi.at_start:
+                fi.hit(getattr(self, fi.name))
         model.advance()  # model pose over [kT, (k + 1) T]: OBS_k's interval
         trk.load(obs.events)
 
-        c = None  # this period's measurement
+        c = None  # this period's cluster
+        init = False  # whether it (re-)initialises the track
         if self.state == ACQUIRE:
             c = trk.acquire()
-            if c is not None:
-                self._init_track(c)
+            init = True
         else:
             t_mid = (k + 0.5) * self.T
             az, el = self._predict(t_mid)
@@ -512,31 +567,44 @@ class ClassicalController:
                 jump = trk.acquire()
             if jump is not None:  # R4.5: re-acquire where the target is now
                 c = jump
+                init = True
                 if front:
                     self.n_jumps += 1
-                self._init_track(c)
             elif meas is not None:
                 c = meas
-                self._update_track(c)
+        if c is not None:
+            # The measurement A uses (spec_faults.md R3.1): the filter update,
+            # the PID's image error and the pose lookup all read self.meas,
+            # after the fault point. The event count n stays in the tracker.
+            m = self.meas
+            m[0] = c.u
+            m[1] = c.v
+            m[2] = c.t_us * 1e-6
+            if self._fi_meas is not None:
+                self._fi_meas.hit(m)
+        if c is not None:
+            if init:
+                self._init_track()
             else:
-                self.coast_n += 1
-                if self.coast_n >= self.params["coast_max"]:
-                    self.state = ACQUIRE  # track lost (R5.3)
-                    self.kf_x[:, 1] = 0.0
-                else:
-                    self.state = COAST
-        return self._command(k, c)
+                self._update_track()
+        elif self.state != ACQUIRE:
+            self.coast_n += 1
+            if self.coast_n >= self.params["coast_max"]:
+                self.state = ACQUIRE  # track lost (R5.3)
+                self.kf_x[:, 1] = 0.0
+            else:
+                self.state = COAST
+        return self._command(k, c is not None)
 
-    def _measure(self, c: Cluster) -> tuple[float, float, float]:
-        """World angle of the cluster centre at the model pose at t (R5.2)."""
-        t = c.t_us * 1e-6
-        self.meas[:] = (c.u, c.v, c.n, t)
-        az, el = pixel_to_azel(c.u, c.v, *self.model.pose_at(t), *self._intr)
+    def _measure(self) -> tuple[float, float, float]:
+        """World angle of the measurement at the model pose at its time t (R5.2)."""
+        u, v, t = self.meas.tolist()
+        az, el = pixel_to_azel(u, v, *self.model.pose_at(t), *self._intr)
         return az, el, t
 
-    def _init_track(self, c: Cluster) -> None:
-        """(Re-)initialise the filter and PID from a measurement (R5.4)."""
-        az, el, t = self._measure(c)
+    def _init_track(self) -> None:
+        """(Re-)initialise the filter and PID from the measurement (R5.4)."""
+        az, el, t = self._measure()
         v0 = _SIGMA_V0 * _SIGMA_V0
         self.kf_x[0] = (az, 0.0)
         self.kf_x[1] = (el, 0.0)
@@ -551,9 +619,9 @@ class ClassicalController:
         self.coast_n = 0
         self.n_inits += 1
 
-    def _update_track(self, c: Cluster) -> None:
+    def _update_track(self) -> None:
         """Predict both axes' filters to the measurement time and update (R5.1)."""
-        az, el, t = self._measure(c)
+        az, el, t = self._measure()
         dt = t - self.kf_t
         q = self.params["q"]
         for ax, z in ((0, az), (1, el)):
@@ -573,13 +641,32 @@ class ClassicalController:
         dt = t - self.kf_t
         return x0 + v0 * dt, x1 + v1 * dt
 
-    def _command(self, k: int, c: Cluster | None):
-        """Setpoint for CMD_k (R6.1-R6.3)."""
+    def _command(self, k: int, measured: bool):
+        """Setpoint for CMD_k (R6.1-R6.3), then the ``cmd`` fault point
+        (spec_faults.md R3.2): compute, fault point, store, feed the model,
+        return."""
         if self.state == ACQUIRE:
-            pan, tilt = self.cmd.tolist()  # hold the last setpoint
-            self.model.command(pan, tilt)
-            return pan, tilt
+            out = self.cmd.tolist()  # hold the last setpoint
+        else:
+            out = self._setpoint(k, measured)
+        fi = self.injector
+        if fi is None:
+            self.cmd[:] = out
+            self.model.command(out[0], out[1])
+            return out[0], out[1]
+        new = self._cmd_new
+        new[0] = out[0]
+        new[1] = out[1]
+        if fi.name == "cmd":
+            fi.hit(new)
+        flags = fi.end()
+        out = new.tolist()
+        self.cmd[:] = out  # A's memory keeps the float64 value
+        self.model.command(out[0], out[1])
+        return _wire_f32(out[0]), _wire_f32(out[1]), flags
 
+    def _setpoint(self, k: int, measured: bool) -> list[float]:
+        """Feedforward plus PID, clamped (R6.1-R6.3), in TRACK and COAST."""
         p = self.params
         kp, ki, kd, T = p["kp"], p["ki"], p["kd"], self.T
         # Feedforward: the prediction at the middle of the period in which
@@ -591,10 +678,11 @@ class ClassicalController:
         integ = self.pid_i.tolist()
         u_out = self.pid_u.tolist()
         e_prev = self.pid_e.tolist()
-        if c is not None:
-            # Image error: boresight to cluster centre, from the pixel offset
+        if measured:
+            # Image error: boresight to the measurement, from the pixel offset
             # and the intrinsics only (R6.2). Right of centre is negative pan.
-            e = (-math.atan((c.u - self.cx) / self.fx), -math.atan((c.v - self.cy) / self.fy))
+            mu, mv, _ = self.meas.tolist()
+            e = (-math.atan((mu - self.cx) / self.fx), -math.atan((mv - self.cy) / self.fy))
             # Time base: periods, not event timestamps (R6.2). The integral
             # adds e*T per measured period; the derivative divides by the
             # periods since the last measured one. After a (re-)init (pid_k =
@@ -603,7 +691,7 @@ class ClassicalController:
         out = [0.0, 0.0]
         for ax in (0, 1):
             lim = self.lim[ax]
-            if c is not None:
+            if measured:
                 ei = e[ax]
                 de = (ei - e_prev[ax]) / gap if gap > 0.0 else 0.0
                 i_new = integ[ax]
@@ -620,11 +708,26 @@ class ClassicalController:
                 e_prev[ax] = ei
             s = ff[ax] + u_out[ax]
             out[ax] = lim if s > lim else (-lim if s < -lim else s)  # R6.3
-        if c is not None:
+        if measured:
             self.pid_i[:] = integ
             self.pid_u[:] = u_out
             self.pid_e[:] = e_prev
             self.pid_k = k
-        self.cmd[:] = out
-        self.model.command(out[0], out[1])
-        return out[0], out[1]
+        return out
+
+
+def _wire_f32(x: float) -> float:
+    """A float64 command as the float32 wire would carry it.
+
+    CMD carries float32 (sim R8.2) and ``struct`` packs a Python float into it
+    by rounding, except that a finite value beyond the float32 range raises
+    ``OverflowError`` instead of becoming infinite. Only a fault can produce
+    such a value, since A clamps its setpoints (R6.3); it is converted here as
+    an IEEE 754 float64-to-float32 conversion does (to +-inf, or to +-FLT_MAX
+    within half an ulp of it), so it reaches the simulator as data (sim R8.9).
+    Every other value is returned unchanged and rounded by the wire.
+    """
+    if abs(x) > _F32_MAX:
+        with np.errstate(over="ignore"):
+            return float(np.float32(x))
+    return x

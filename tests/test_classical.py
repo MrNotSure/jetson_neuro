@@ -377,6 +377,12 @@ def _ctl(**params) -> cl.ClassicalController:
     return c
 
 
+def _set_meas(c: cl.ClassicalController, cluster: cl.Cluster) -> None:
+    """Make ``cluster`` this decision's measurement, as step() does: the
+    filter and the PID read ``meas`` (spec_faults.md R3.1)."""
+    c.meas[:] = (cluster.u, cluster.v, cluster.t_us * 1e-6)
+
+
 def test_filter_converges_on_constant_velocity_target() -> None:
     # Measurements of a target moving at constant angular rate, fed through the
     # controller's own init/update path (R5.1, R5.2, R5.4). The model pose stays
@@ -388,12 +394,12 @@ def test_filter_converges_on_constant_velocity_target() -> None:
         t = (k + 0.5) * T
         az, el = a0[0] + v_true[0] * t, a0[1] + v_true[1] * t
         u, v, _ = cl.azel_to_pixel(az, el, 0.0, 0.0, *_I)
-        cluster = cl.Cluster(u, v, 200, t * 1e6, 100)
+        _set_meas(c, cl.Cluster(u, v, 200, t * 1e6, 100))
         if k == 0:
-            c._init_track(cluster)
+            c._init_track()
             assert c.kf_x[0, 1] == 0.0 and c.kf_x[1, 1] == 0.0  # rate 0 (R5.4)
         else:
-            c._update_track(cluster)
+            c._update_track()
         if t >= 0.5:
             rate_err = np.degrees(np.abs(c.kf_x[:, 1] - v_true))
             assert rate_err.max() < 1.0, (k, rate_err)
@@ -471,9 +477,11 @@ def test_integral_bounded_by_i_max() -> None:
     # A persistent image error, no clamp: |ki * integral| saturates at i_max.
     c = _ctl(ki=5.0)
     u, v, _ = cl.azel_to_pixel(math.radians(3.0), 0.0, 0.0, 0.0, *_I)
-    c._init_track(cl.Cluster(u, v, 200, 5_000.0, 100))
+    _set_meas(c, cl.Cluster(u, v, 200, 5_000.0, 100))
+    c._init_track()
     for k in range(300):
-        c._command(k, cl.Cluster(u, v, 200, (k + 0.5) * 1e4, 100))
+        _set_meas(c, cl.Cluster(u, v, 200, (k + 0.5) * 1e4, 100))
+        c._command(k, True)
     assert abs(5.0 * c.pid_i[0]) == pytest.approx(math.radians(2.0))
 
 
@@ -570,8 +578,8 @@ def test_jump_reacquires_through_step() -> None:
 
     c.step(_obs(k, ev))
     assert c.n_jumps == 1 and c.n_inits == 2 and c.state == cl.TRACK
-    u, v, n, t = c.meas
-    assert math.hypot(u - new[0], v - new[1]) < 1.0 and n >= 15
+    u, v, t = c.meas  # spec_faults.md R3.1: u, v, t; the count stays in the tracker
+    assert math.hypot(u - new[0], v - new[1]) < 1.0
     assert t == pytest.approx(t_flash * 1e-6)
     # Filter re-initialised at the new position (R5.4).
     az, el = cl.pixel_to_azel(u, v, *c.model.pose_at(t), *_I)
@@ -669,7 +677,7 @@ def test_default_clamp_survives_protocol_and_plant(sign) -> None:
     _establish_track(c)
     c.kf_x[:, 1] = 0.0
     c.kf_x[:, 0] = (2.0 * sign[0], 1.2 * sign[1])  # beyond +-90 / +-45 deg
-    pan, tilt = c._command(6, None)
+    pan, tilt = c._command(6, False)
     assert abs(pan) == cl.f32_bound(math.radians(90.0))
     assert abs(tilt) == cl.f32_bound(math.radians(45.0))
     cmd = decode_message(encode_message(Cmd(0, 6, pan, tilt, 0, 0, 0)))
@@ -681,10 +689,12 @@ def test_default_clamp_survives_protocol_and_plant(sign) -> None:
 
 def test_fault_sites_are_named_float64_arrays() -> None:
     c = _ctl()
-    for name, shape in (("meas", (4,)), ("kf_x", (2, 2)), ("kf_P", (2, 3)),
+    for name, shape in (("meas", (3,)), ("kf_x", (2, 2)), ("kf_P", (2, 3)),
                         ("pid_i", (2,)), ("cmd", (2,))):
         arr = getattr(c, name)
         assert isinstance(arr, np.ndarray) and arr.dtype == np.float64 and arr.shape == shape
+        assert arr.flags.c_contiguous  # flipped through a flat view (spec_faults.md R1.1)
+        assert cl.FAULT_SITES[name].n_elem == arr.size
 
 
 def test_unknown_parameter_rejected() -> None:

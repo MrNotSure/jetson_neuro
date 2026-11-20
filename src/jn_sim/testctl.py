@@ -107,10 +107,12 @@ def make_controller(name: str, params: dict[str, Any] | None = None, fault=None)
     elif name == "classical":
         # Controller A (spec_ctl_a.md R1.2), imported lazily so the hold and
         # centroid paths never load it.
-        from .classical import ClassicalController
+        from .classical import FAULT_SITES, ClassicalController
 
+        if fault is not None and fault.site in FAULT_SITES:
+            return ClassicalController(params, fault=fault)  # A's own sites (R3)
         ctl = ClassicalController(params)
-        own = {}
+        own = FAULT_SITES
     else:
         raise ValueError(
             f"unknown controller {name!r} (choose 'hold', 'centroid' or 'classical')"
