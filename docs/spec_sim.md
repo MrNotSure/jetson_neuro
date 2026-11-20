@@ -1231,6 +1231,7 @@ jn-sim bench
 ### T22 *Optional:* fault wrapper — `testctl.py`, `ctl.py`
 
 - **When:** at the start of the fault study (`exploration.md` §7 step 3).
+  *Built as part of `spec_faults.md` T1 (R2.5), from 20 Nov 2026.*
 - The fault wrapper (R11.3), seeded from `ctl_seed` (R8.12), with
   `jn-sim ctl --fault SPEC`. The fault configuration goes into the controller
   metadata (R8.10).

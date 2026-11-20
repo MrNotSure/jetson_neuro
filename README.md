@@ -209,8 +209,8 @@ A's step is over about 2 ms after the edge.
 | 🟡 | Measurement tooling: works, but as per-session scripts with this rig's settings | `traces/<session>/scripts/` |
 | 🟡 | Simulator on Linux: manual install steps, untested | §7 |
 | ⚪ | Open-loop replay, so every controller gets identical input | `docs/spec_ctl_a.md` T9 |
-| ⚪ | Clock points: energy across locked CPU and GPU frequencies | `docs/exploration.md` §3 |
-| ⚪ | Fault study: bit flips in controller state, and what detecting them costs | `docs/exploration.md` §5 |
+| ⚪ | **Next:** fault study for A: bit flips in controller state, a detector, and what detecting them costs | `docs/spec_faults.md` |
+| ⚪ | Clock points: energy across locked CPU and GPU frequencies, for A and B together | `docs/exploration.md` §3 |
 | ⚪ | Controller B: CNN on event representations, TensorRT | `docs/exploration.md` §5 |
 | ⚪ | Controllers C and D: one spiking network, time-stepped on the GPU and event-driven on the CPU | `docs/exploration.md` §5 |
 | ⚪ | Harder scenes: textured background, distractors | `docs/spec_sim.md` §1 |
@@ -280,6 +280,7 @@ docs/
   sim.md              simulator operator's guide
   spec_ctl_a.md       controller A spec: requirements, energy protocol, tasks
   ctl_a.md            controller A: running, tuning, tracking, timing, energy
+  spec_faults.md      fault-injection harness and controller A under faults (in progress)
   stage1_wiring.md    wiring of the INA228 and Pico power meter
   setup.md            board and session configuration used for the measurements
   img/                figures referenced from the docs

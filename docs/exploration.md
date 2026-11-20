@@ -467,10 +467,13 @@ commands.
 
 ### Resilience under injected faults
 
-Faults are emulated in software on the Jetson: single bit flips in float32
-values the controller holds, at log-spaced rates per decision. Tracking
-results under faults are emulated; energy numbers are measured. The two are
-reported side by side and never combined into one number.
+Faults are emulated in software: single bit flips in values the controller
+holds, in their real representation (float64 inside A, float32 on the wire),
+as single faults and at log-spaced rates per decision. The tracking runs are
+lockstep on the Mac; a sample repeated with the controller on the Jetson
+shows the results are the board's (`spec_faults.md` R7). Tracking results
+under faults are emulated; energy numbers are measured. The two are reported
+side by side and never combined into one number.
 
 Fault sites per family:
 
@@ -785,10 +788,11 @@ at one clock point, without faults.*
 - **Fault sites:** A keeps its filter state and covariance, PID integrator,
   cluster measurement and last command in named arrays (spec R1.5), so the
   fault wrapper can reach them without restructuring. The fault wrapper and
-  `--fault` (sim T22) aren't built yet.
+  `--fault` (sim T22) aren't built yet; `spec_faults.md` T1 builds them.
 - **Recovery path:** a corrupted filter state is recovered through
   re-acquisition, which has a known gap for jumps of about 4–6° (spec §6,
-  R4.5). Fix it before measuring persistence.
+  R4.5). *Decided 20 Nov:* the study measures A as it was measured, with the
+  gap; the fix is an optional recovery variant (`spec_faults.md` T9).
 - **A detector's energy** will be small, a few µJ at most. With a
   round-to-round sd of about 19 µJ, ±5 % isn't reachable, so the target has
   to be absolute (±5 µJ needs about 55 rounds, about 3.5 h of blocks) or the
@@ -807,13 +811,16 @@ enough for all of it:
 
 - **Firm for mid-December:** steps 1–2, the closed loop and controller A with
   Stage 0 energy, written up in the README with raw traces and stated limits.
-- **If on track by late November:** step 3, time-boxed.
-- **After December:** steps 4–7, unless the firm part lands early. B is next
+  *Done 2 Nov.*
+- **If on track by late November:** step 3, time-boxed. *On track: step 3
+  started 20 Nov, with the fault study first and the clock points moved after
+  B.*
+- **After December:** steps 4–8, unless the firm part lands early. B is next
   in line.
 
-So by December the §1 claim is earned for A only. Its fault clause holds only
-if step 3 lands, and the detector's energy only if it fits the box. The
-README's status table says which parts exist.
+So by December the §1 claim is earned for A only. Its fault clause holds if
+step 3 lands; the detector's energy is optional there and waits for a board
+session with the meter. The README's status table says which parts exist.
 
 1. **Closed loop — now, and the first milestone.** Build the simulator's core
    tasks (`spec_sim.md` §4–§5); Linux, SSH and the doctor stay optional. Close
@@ -826,29 +833,38 @@ README's status table says which parts exist.
    of A. Write them up in the README with the raw traces. *Done 2 Nov 2026,
    measured with the Stage 1 meter instead of the sysfs logger (Done,
    above).*
-3. **A under faults plus 3 clock points, time-boxed to 4 evenings** (§3, §5).
-   Needs only A and the harness.
+3. **A under faults, time-boxed to about 4 evenings plus one short board
+   session** (§5, `spec_faults.md`). *Reordered 20 Nov: the fault study comes
+   first and the clock points move to step 5, because the faults need no
+   board time and the clock points do.*
    - Must have:
-     - the three clock points, with idle, harness and A blocks at each (1–2
-       evenings, more if clock control on R39.2.1 fights back);
-     - the fault wrapper and `--fault` option first (spec T22), then faults in
-       the Kalman state and the PID integrator at three rates, with paired
-       runs, persistence and mission metrics (about 2 evenings). These
-       are emulated lockstep runs, so they run on the Mac (`jn-sim ctl` on
-       localhost) and need no board time.
-   - If it fits: one range or rate detector with recovery, and its measured
-     `E_det`.
-   - Later, with the resilience work for B–D: the detector if it didn't fit,
-     the covariance and cluster sites, more rates, a Gaussian detector.
+     - the fault harness and `--fault` option (sim T22), generic so B–D plug
+       into it;
+     - A's five sites: cluster measurement, filter state, covariance, PID
+       integrator, command; plus the wire-level command flip;
+     - one detector with recovery (invariant checks), off by default;
+     - two campaigns on the Mac in lockstep, each run paired with its clean
+       twin: single faults over every bit position, and three fault rates.
+       Outcome classes, persistence and mission metrics;
+     - a sample of about 50 runs repeated with the controller on the Jetson,
+       which must be identical bit for bit;
+     - the detector's time per decision on the Jetson.
+   - Later: the detector's energy `E_det` with the meter, in a board session
+     that happens anyway (B's); the re-acquisition fix as a recovery variant;
+     more sites; a Gaussian detector.
 
-   When the four evenings are up, stop and move on to B.
-4. **B** — train on the Mac, TensorRT on the Jetson.
-5. **C and D** — one SNN, two execution styles.
-6. **Stage 1 measurements** — board-level boundary, INA3221 cross-check.
+   When the box is up, stop and move on to B.
+4. **B** — train on the Mac, TensorRT on the Jetson. Its spec includes its
+   fault sites from the start (activations, weights), using the harness.
+5. **Clock points, for A and B together** (§3): the three locked points, with
+   idle, harness and controller rounds at each, in B's board sessions (1–2
+   evenings, more if clock control on R39.2.1 fights back).
+6. **C and D** — one SNN, two execution styles, with their fault sites.
+7. **Stage 1 measurements** — board-level boundary, INA3221 cross-check.
    *The board-level boundary is in use since step 2. The INA3221
    cross-check works for totals only: its 40 mW steps can't resolve
    per-decision differences.*
-7. **Writeup** — crossover and Pareto plots, raw traces, boundary table,
+8. **Writeup** — crossover and Pareto plots, raw traces, boundary table,
    stated limits.
 
 Still open: the exact clock frequencies, read from the board (§3).
