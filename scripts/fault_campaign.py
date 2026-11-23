@@ -100,6 +100,8 @@ RESULT_COLUMNS = RUNLIST_COLUMNS + [
     "n_applied", "n_dropped",
     "rms_deg", "max_deg", "d_rms_deg", "d_max_deg", "in_fov", "losses", "unrecovered",
     "reacq_mean_s", "reacq_max_s", "success", "crash_k", "crash", "kept_periods",
+    "n_inits", "n_jumps", "coast_longest", "coast_to_acquire", "acquire_periods",
+    "twin_coast_longest", "twin_coast_to_acquire", "twin_acquire_periods",
     "n_periods", "dev_records",
 ]
 TIMING_FIELDS = ["run_id", "wall_s", "cpu_s", "ctl_us_p50"]
@@ -474,6 +476,18 @@ def execute(job: dict[str, Any]) -> dict[str, Any]:
     if spec is not None:
         injector.repeat = repeat  # 2: the null fault of R5.2
         fault_meta = spec.to_dict() if repeat == 1 else {**spec.to_dict(), "repeat": repeat}
+    # A's track state after each decision (0 ACQUIRE, 1 TRACK, 2 COAST), for
+    # the re-acquisition gap (spec_ctl_a.md §6): not in periods.csv.
+    a_ctl = getattr(ctl, "inner", ctl)
+    states: list[int] = []
+    a_step = a_ctl.step
+
+    def _step(obs, _a=a_ctl, _step=a_step, _s=states):
+        out = _step(obs)
+        _s.append(_a.state)
+        return out
+
+    a_ctl.step = _step
     link = InProcLink(ctl)
     link.controller_meta = provenance.controller_metadata(CONTROLLER, ctl.params, fault=fault_meta)
     logger = _CampaignLogger(
@@ -508,13 +522,17 @@ def execute(job: dict[str, Any]) -> dict[str, Any]:
         row["n_applied"], row["n_dropped"] = injector.n_applied, injector.n_dropped
         if job["kind"] == "single" and injector.log:
             row["value_before"], row["value_after"] = repr(injector.log[0][3]), repr(injector.log[0][4])
+    row["n_inits"], row["n_jumps"] = a_ctl.n_inits, a_ctl.n_jumps
+    states_s = "".join(str(s) for s in states)
     if job["kind"] == "twin":
         (run_dir / "periods.csv").write_text(logger.csv_text, encoding="utf-8", newline="")
+        (run_dir / "states.txt").write_text(states_s + "\n", encoding="ascii")
         row.update(det_n=int(np.count_nonzero(cols["ctl_flags"] & protocol_flags.DETECT)),
                    rec_n=int(np.count_nonzero(cols["ctl_flags"] & protocol_flags.RECOVER)),
                    kept_periods=1)
     else:
         twin, tres = load_twin(cdir / job.get("twin_dir", "runs"), job["twin"])
+        twin_states = (cdir / job.get("twin_dir", "runs") / job["twin"] / "states.txt").read_text().strip()
         t_n = len(cols["pan"])
         row["twin_cmd_invalid"] = int(twin["cmd_invalid"][:t_n].sum())
         row["twin_cmd_clamped"] = int(twin["cmd_clamped"][:t_n].sum())
@@ -537,8 +555,13 @@ def execute(job: dict[str, Any]) -> dict[str, Any]:
                        outcome="crash" if crash else ("masked" if masked else "changed"),
                        det_n=int(np.count_nonzero(cols["ctl_flags"] & protocol_flags.DETECT)),
                        rec_n=int(np.count_nonzero(cols["ctl_flags"] & protocol_flags.RECOVER)))
+        k_from = row.get("k0", "")
+        k_from = 0 if k_from in ("", None) else int(k_from)
+        row.update(track_stats(states_s, k_from, ""))
+        row.update(track_stats(twin_states[: len(states_s)], k_from, "twin_"))
         keep = job.get("keep_periods") or not masked
         if keep:
+            (run_dir / "states.txt").write_text(states_s + "\n", encoding="ascii")
             # xz: about 340 kB a run against 420 kB for gzip, to keep the
             # campaign folder under 2 GB (R6.4).
             with lzma.open(run_dir / "periods.csv.xz", "wt", encoding="utf-8", newline="") as fh:
@@ -550,6 +573,24 @@ def execute(job: dict[str, Any]) -> dict[str, Any]:
                       "ctl_us_p50": float(np.median(ctl_us)) if ctl_us.size else ""}
     _write_json_atomic(run_dir / "result.json", row)
     return row
+
+
+def track_stats(states: str, k_from: int, prefix: str) -> dict[str, int]:
+    """A's track states from decision k_from on: the longest run of COAST
+    periods, COAST -> ACQUIRE transitions (a track timing out after
+    ``coast_max``, or a recovery from COAST), and periods in ACQUIRE."""
+    s = states[k_from:]
+    longest = cur = 0
+    expiries = 0
+    prev = states[k_from - 1] if k_from > 0 and len(states) >= k_from else "0"
+    for ch in s:
+        cur = cur + 1 if ch == "2" else 0
+        longest = max(longest, cur)
+        if ch == "0" and prev == "2":
+            expiries += 1
+        prev = ch
+    return {f"{prefix}coast_longest": longest, f"{prefix}coast_to_acquire": expiries,
+            f"{prefix}acquire_periods": s.count("0")}
 
 
 def _diff(a: Any, b: Any) -> Any:
@@ -940,6 +981,698 @@ def tables_md(rows: list[dict], settings: dict) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# report (R9.1-R9.3): tables in report.md, plots in docs/img/faults_*.png
+# --------------------------------------------------------------------------- #
+CLASS_LABEL = {"masked": "masked", "recovered": "recovered", "lost_reacquired": "lost, reacq.",
+               "lost_not_recovered": "lost, not rec.", "degraded": "degraded", "crash": "crash"}
+CLASS_COLOR = {"masked": "#d9d9d9", "recovered": "#7fbf7b", "lost_reacquired": "#fdb863",
+               "lost_not_recovered": "#d7301f", "degraded": "#6a51a3", "crash": "#000000"}
+CLASSES = ["masked", "recovered", "degraded", "lost_reacquired", "lost_not_recovered", "crash"]
+COAST_MAX = 30  # A's default coast_max (spec_ctl_a.md R5.3)
+
+
+def _num(x: Any, default: Any = None) -> Any:
+    if x in ("", None):
+        return default
+    try:
+        return int(x)
+    except ValueError:
+        return float(x)
+
+
+def load_single(cdir: Path, bands: list[float], hold: int) -> list[dict[str, Any]]:
+    """Single-fault rows with their outcome and persistence at each band."""
+    rows = [r for r in _read_csv(cdir / "campaign.csv") if r["kind"] == "single"]
+    for r in rows:
+        for key in ("elem", "bit", "trial", "detect", "seed", "k0", "extra_losses", "in_view_end",
+                    "cmd_invalid", "cmd_clamped", "twin_cmd_invalid", "twin_cmd_clamped",
+                    "det_fired", "det_latency", "det_n", "rec_n", "det_false", "n_periods",
+                    "n_inits", "n_jumps", "coast_longest", "coast_to_acquire", "acquire_periods",
+                    "twin_coast_longest", "twin_coast_to_acquire", "twin_acquire_periods"):
+            r[key] = _num(r.get(key, ""))
+        for key in ("max_dev_deg", "final_dev_deg", "value_before", "value_after", "rms_deg",
+                    "d_rms_deg", "max_deg", "d_max_deg"):
+            r[key] = _num(r.get(key, ""))
+        recs = json.loads(r["dev_records"] or "[]")
+        r["by_band"] = {}
+        for b in bands:
+            if r["outcome"] in ("crash", "not_injected"):
+                r["by_band"][b] = (r["outcome"], "")
+            else:
+                r["by_band"][b] = outcome_at(recs, r["k0"], r["n_periods"], r["extra_losses"],
+                                             r["in_view_end"], b, hold)
+    return rows
+
+
+def _shares(group: list[dict], band: float) -> dict[str, float]:
+    n = len(group)
+    return {c: (100.0 * sum(1 for r in group if r["by_band"][band][0] == c) / n) if n else 0.0
+            for c in CLASSES}
+
+
+def _md_shares(title: str, groups: list[tuple[str, list[dict]]], band: float) -> str:
+    head = "| | n | " + " | ".join(CLASS_LABEL[c] for c in CLASSES) + " |"
+    lines = [f"**{title}** (per cent of runs)", "", head, "|---|" + "---|" * (len(CLASSES) + 1)]
+    for name, g in groups:
+        if not g:
+            continue
+        s = _shares(g, band)
+        lines.append(f"| {name} | {len(g)} | " + " | ".join(f"{s[c]:.1f}" for c in CLASSES) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def _pct(n: int, d: int) -> str:
+    return f"{100.0 * n / d:.1f} % ({n}/{d})" if d else "–"
+
+
+def floor_stats(cdir: Path, rows: list[dict]) -> dict[str, Any]:
+    """The deviation between two healthy runs once they have decorrelated.
+
+    Floor runs: detector off, a flip that changed the value by less than
+    2^-20 of itself, not masked at 0.1 deg and no extra loss. Their d over
+    the last 5 s, pooled, and each run's largest d from 3 s after k0 on;
+    ``band``: the smallest multiple of 0.25 deg at which every floor run is
+    masked or recovered."""
+    tails, maxes, ids = [], [], []
+    for r in rows:
+        if r["detect"] or r["by_band"][min(r["by_band"])][0] in ("masked", "crash", "not_injected"):
+            continue
+        if r["extra_losses"] or r["value_before"] in (None, 0) or r["value_after"] is None:
+            continue
+        rel = abs(r["value_after"] - r["value_before"]) / abs(r["value_before"])
+        if not (rel < 2.0 ** -20):
+            continue
+        p = _periods_path(cdir / "runs" / r["run_id"])
+        if p is None:
+            continue
+        f = read_periods(p)
+        cols = _columns({c: [float(x[c]) for x in f] for c in _CampaignLogger.KEEP})
+        tw, _ = load_twin(cdir / "runs", r["twin"])
+        d = np.degrees(deviation_rad(cols, tw))
+        tails.append(d[-500:])
+        maxes.append(float(d[r["k0"] + 300:].max()))
+        ids.append(r["run_id"])
+    if not tails:
+        return {"n": 0}
+    t = np.concatenate(tails)
+    q = np.percentile(t, [50, 90, 99, 99.9])
+    by_id = {r["run_id"]: r for r in rows}
+    band = None
+    for b in np.arange(0.25, 10.01, 0.25):
+        ok = all(outcome_at(json.loads(by_id[i]["dev_records"]), by_id[i]["k0"], by_id[i]["n_periods"],
+                            by_id[i]["extra_losses"], by_id[i]["in_view_end"], float(b), DEV_HOLD)[0]
+                 in ("masked", "recovered") for i in ids)
+        if ok:
+            band = float(b)
+            break
+    return {"n": len(tails), "p50": q[0], "p90": q[1], "p99": q[2], "p999": q[3], "max": float(t.max()),
+            "run_max_p50": float(np.median(maxes)), "run_max_max": float(max(maxes)),
+            "tail": t, "run_max": np.asarray(maxes), "ids": ids, "band": band}
+
+
+def kalman_steady_state(q: float, r: float, dt: float, n: int = 5000) -> dict[str, Any]:
+    """A's filter (R5.1) with a measurement every period: the steady-state
+    gain and the error dynamics (I - K H) F, per update."""
+    from jn_sim.classical import kf_predict, kf_update
+
+    x = v = 0.0
+    p00, p01, p11 = r, 0.0, math.radians(30.0) ** 2
+    for _ in range(n):
+        x, v, p00, p01, p11 = kf_predict(x, v, p00, p01, p11, dt, q)
+        s = p00 + r
+        k0, k1 = p00 / s, p01 / s
+        x, v, p00, p01, p11 = kf_update(x, v, p00, p01, p11, 0.0, r)
+    f = np.array([[1.0, dt], [0.0, 1.0]])
+    a = (np.eye(2) - np.outer([k0, k1], [1.0, 0.0])) @ f
+    ev = np.linalg.eigvals(a)
+    rho = float(max(abs(ev)))
+    return {"K0": k0, "K1": k1, "eig": ev, "rho": rho,
+            "periods_per_decade": math.log(0.1) / math.log(rho) if 0 < rho < 1 else math.inf}
+
+
+def _plot_bits(rows: list[dict], band: float, path: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(len(ALL_SITES), 2, figsize=(12, 13), sharey=True)
+    for i, site in enumerate(ALL_SITES):
+        width = SITES[site].width
+        for j, det in enumerate((0, 1)):
+            ax = axes[i, j]
+            g = [r for r in rows if r["site"] == site and r["detect"] == det]
+            if not g:
+                ax.set_axis_off()
+                why = ("detector off only\n(the wire is outside A's detector)"
+                       if site == "cmd_bitflip" and det else "no runs")
+                ax.text(0.5, 0.5, f"{site}: {why}", ha="center", va="center",
+                        transform=ax.transAxes, fontsize=9)
+                continue
+            bottom = np.zeros(width)
+            for c in CLASSES:
+                share = np.zeros(width)
+                for b in range(width):
+                    gb = [r for r in g if r["bit"] == b]
+                    if gb:
+                        share[b] = 100.0 * sum(1 for r in gb if r["by_band"][band][0] == c) / len(gb)
+                ax.bar(np.arange(width), share, bottom=bottom, width=1.0, color=CLASS_COLOR[c],
+                       label=CLASS_LABEL[c], edgecolor="none")
+                bottom += share
+            _, e_lo, e_hi = _CLASSES_BITS[width]
+            ax.axvspan(e_lo - 0.5, e_hi + 0.5, color="none", ec="#444444", lw=0.8, ls="--")
+            ax.set_xlim(-0.5, width - 0.5)
+            ax.set_ylim(0, 100)
+            ax.set_title(f"{site} ({'float32, wire' if width == 32 else 'float64'}), "
+                         f"detector {'on' if det else 'off'}", fontsize=10)
+            if j == 0:
+                ax.set_ylabel("% of runs")
+            if i == len(ALL_SITES) - 1 or (site == "cmd" and j == 1):
+                ax.set_xlabel("bit (0 = mantissa LSB; dashed box: exponent)")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=CLASS_COLOR[c]) for c in CLASSES]
+    fig.suptitle(f"Controller A, single bit flips: outcome by bit position (band b = {band:g} deg, "
+                 f"hold h = {DEV_HOLD} periods; 10 runs per bar)", y=0.995, fontsize=11)
+    fig.legend(handles, [CLASS_LABEL[c] for c in CLASSES], loc="upper center",
+               bbox_to_anchor=(0.5, 0.975), ncol=len(CLASSES), frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+_CLASSES_BITS = {64: (63, 52, 62), 32: (31, 23, 30)}
+
+
+def _plot_persistence(rows: list[dict], band: float, path: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
+    for j, det in enumerate((0, 1)):
+        ax = axes[j]
+        for site in ALL_SITES:
+            p = sorted(r["by_band"][band][1] for r in rows if r["site"] == site and r["detect"] == det
+                       and r["by_band"][band][0] in ("recovered", "lost_reacquired"))
+            if not p:
+                continue
+            p = np.asarray(p, dtype=float)
+            ax.step(np.concatenate([[0], p]), np.arange(p.size + 1) / p.size * 100, where="post",
+                    label=f"{site} (n = {p.size})")
+        ax.set_xscale("symlog", linthresh=10)
+        ax.set_xlabel("persistence (periods of 10 ms, from k0 until d stays within the band)")
+        ax.set_title(f"detector {'on' if det else 'off'}", fontsize=10)
+        ax.grid(alpha=0.3)
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(fontsize=8, loc="lower right")
+    axes[0].set_ylabel("% of recovered and reacquired runs")
+    fig.suptitle(f"Persistence of single faults that left the band b = {band:g} deg and came back",
+                 fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def _plot_floor(fl: dict, path: Path, fb: float) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
+    axes[0].hist(fl["tail"], bins=80, color="#6a51a3")
+    axes[0].set_xlabel("d over the last 5 s (deg)")
+    axes[0].set_ylabel("periods")
+    axes[1].hist(fl["run_max"], bins=30, color="#6a51a3")
+    axes[1].set_xlabel("largest d from 3 s after the flip to the end (deg), per run")
+    axes[1].set_ylabel("runs")
+    for ax in axes:
+        for b, ls in ((DEV_BAND_DEG, "--"), (fb, ":")):
+            ax.axvline(b, color="k", ls=ls, lw=1, label=f"b = {b:g} deg")
+        ax.legend(fontsize=8)
+    fig.suptitle(f"Deviation from the clean twin after a negligible flip (relative change < 2^-20), "
+                 f"{fl['n']} runs: the decorrelation floor", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def _plot_rates(rate_rows: list[dict], path: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4))
+    metrics = [("d_rms_deg", "mean Δrms_deg against the twin (deg)"),
+               ("extra_losses", "extra target losses per run"),
+               ("success", "episode success (share)")]
+    rates = sorted({float(r["p"]) for r in rate_rows})
+    for ax, (key, label) in zip(axes, metrics):
+        for site in ALL_SITES:
+            for det, ls in ((0, "-"), (1, "--")):
+                ys = []
+                for p in rates:
+                    g = [r for r in rate_rows if r["site"] == site and float(r["p"]) == p
+                         and int(r["detect"]) == det]
+                    vals = [float(r[key]) for r in g if r.get(key, "") not in ("", None)]
+                    ys.append(np.mean(vals) if vals else np.nan)
+                if np.all(np.isnan(ys)):
+                    continue
+                ax.plot(rates, ys, ls, marker="o", ms=3,
+                        label=f"{site}{' (detector on)' if det else ''}")
+        ax.set_xscale("log")
+        ax.set_xlabel("fault rate p per decision")
+        ax.set_title(label, fontsize=10)
+        ax.grid(alpha=0.3)
+    axes[0].set_yscale("symlog", linthresh=0.1)
+    axes[2].legend(fontsize=7, loc="lower left")
+    fig.suptitle("Fault rates: sine, random and step, seeds 0-9, against each run's clean twin",
+                 fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def _plot_band(rows: list[dict], path: Path, floor_band: float | None) -> None:
+    """Outcome shares against the band b, detector off, per site."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    grid = np.geomspace(0.02, 20.0, 61)
+    fig, axes = plt.subplots(1, len(ALL_SITES), figsize=(16, 3.6), sharey=True)
+    for ax, site in zip(axes, ALL_SITES):
+        g = [r for r in rows if r["site"] == site and r["detect"] == 0
+             and r["outcome"] not in ("crash", "not_injected")]
+        n_all = len([r for r in rows if r["site"] == site and r["detect"] == 0])
+        if not g:
+            continue
+        shares = {c: [] for c in ("masked", "recovered", "degraded", "lost")}
+        recs = [(r, json.loads(r["dev_records"] or "[]")) for r in g]
+        for b in grid:
+            cnt = {c: 0 for c in shares}
+            for r, rec in recs:
+                o, _ = outcome_at(rec, r["k0"], r["n_periods"], r["extra_losses"], r["in_view_end"],
+                                  b, DEV_HOLD)
+                cnt["lost" if o.startswith("lost") else o] += 1
+            for c in shares:
+                shares[c].append(100.0 * cnt[c] / n_all)
+        colors = {"masked": CLASS_COLOR["masked"], "recovered": CLASS_COLOR["recovered"],
+                  "degraded": CLASS_COLOR["degraded"], "lost": CLASS_COLOR["lost_not_recovered"]}
+        ax.stackplot(grid, *[shares[c] for c in shares], colors=[colors[c] for c in shares],
+                     labels=list(shares))
+        ax.set_xscale("log")
+        ax.set_xlim(grid[0], grid[-1])
+        ax.set_ylim(0, 100)
+        for b, ls in ((DEV_BAND_DEG, "--"), (floor_band, ":")):
+            if b:
+                ax.axvline(b, color="k", ls=ls, lw=1)
+        ax.set_title(site, fontsize=10)
+        ax.set_xlabel("band b (deg)")
+    axes[0].set_ylabel("% of runs (crashes: the rest to 100)")
+    axes[0].legend(fontsize=8, loc="lower right")
+    fig.suptitle(f"Outcome against the band, detector off, h = {DEV_HOLD} (dashed: the spec's "
+                 f"{DEV_BAND_DEG:g} deg; dotted: {floor_band:g} deg, above the decorrelation floor)",
+                 fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+
+
+def cmd_report(args) -> int:
+    single_dir, rate_dir = Path(args.single), Path(args.rate) if args.rate else None
+    rows = load_single(single_dir, [DEV_BAND_DEG], DEV_HOLD)
+    # The second band: from the decorrelation floor, unless --bands gives it.
+    fl = floor_stats(single_dir, rows)
+    fb = args.bands[0] if args.bands else (fl.get("band") or 1.0)
+    bands = sorted({DEV_BAND_DEG, fb})
+    rows = load_single(single_dir, bands, DEV_HOLD)
+    img = Path(args.img)
+    img.mkdir(parents=True, exist_ok=True)
+    md: list[str] = [f"# Report: {single_dir.name}" + (f" and {rate_dir.name}" if rate_dir else ""), ""]
+    info = json.loads((single_dir / "campaign.json").read_text())
+    md.append(f"Code {info['git_sha'][:7]} (dirty: {info['git_dirty']}), Python {info['python']}, "
+              f"numpy {info['numpy']}. Single-fault runs: {len(rows)}.\n")
+    det_file = single_dir / "determinism.json"
+    if det_file.exists():
+        det = json.loads(det_file.read_text())
+        md.append(f"R5.2 determinism checks: {'pass' if det['pass'] else 'FAIL'} "
+                  f"({len(det) - 1} checks).\n")
+    not_inj = [r["run_id"] for r in rows if r["outcome"] == "not_injected"]
+    md.append(f"Runs where the fault never landed (no flag bit 0): {len(not_inj)} {not_inj[:10]}\n")
+
+    # R9.1 outcome shares
+    for band in bands:
+        md.append(f"## Outcome shares, band b = {band:g} deg, hold h = {DEV_HOLD}\n")
+        for det in (0, 1):
+            g = [r for r in rows if r["detect"] == det]
+            md.append(_md_shares(f"By site, detector {'on' if det else 'off'}, b = {band:g} deg",
+                                 [(s, [r for r in g if r["site"] == s]) for s in ALL_SITES], band))
+            md.append(_md_shares(
+                f"By site and bit class, detector {'on' if det else 'off'}, b = {band:g} deg",
+                [(f"{s} {c}", [r for r in g if r["site"] == s and r["bit_class"] == c])
+                 for s in ALL_SITES for c in ("sign", "exponent", "mantissa")], band))
+        _plot_bits(rows, band, img / f"faults_bits_b{str(band).replace('.', 'p')}.png")
+
+    # Most dangerous bits: share of runs lost or crashed, detector off
+    md.append("## Most dangerous bit positions (detector off)\n")
+    md.append(f"| site | bit | class | lost or crash | degraded at {fb:g} deg | max d median (deg) |")
+    md.append("|---|---|---|---|---|---|")
+    danger = []
+    for site in ALL_SITES:
+        for b in range(SITES[site].width):
+            g = [r for r in rows if r["site"] == site and r["bit"] == b and r["detect"] == 0]
+            if not g:
+                continue
+            bad = sum(1 for r in g if r["by_band"][DEV_BAND_DEG][0] in
+                      ("lost_reacquired", "lost_not_recovered", "crash"))
+            deg1 = sum(1 for r in g if r["by_band"][fb][0] == "degraded")
+            md_ = float(np.median([r["max_dev_deg"] or 0.0 for r in g]))
+            danger.append((bad, deg1, md_, site, b, g[0]["bit_class"], len(g)))
+    for bad, deg1, md_, site, b, cls, n in sorted(danger, reverse=True)[:20]:
+        md.append(f"| {site} | {b} | {cls} | {bad}/{n} | {deg1}/{n} | {md_:.2f} |")
+    md.append("")
+
+    # Commands reaching the simulator
+    md.append("## Non-finite and clamped commands reaching the simulator\n")
+    md.append("Runs whose `cmd_invalid` / `cmd_clamped` count exceeds the twin's (the twins have none).\n")
+    md.append("| site | detector | n | non-finite | clamped | crash |")
+    md.append("|---|---|---|---|---|---|")
+    for site in ALL_SITES:
+        for det in (0, 1):
+            g = [r for r in rows if r["site"] == site and r["detect"] == det]
+            if not g:
+                continue
+            inv = sum(1 for r in g if (r["cmd_invalid"] or 0) > (r["twin_cmd_invalid"] or 0))
+            clp = sum(1 for r in g if (r["cmd_clamped"] or 0) > (r["twin_cmd_clamped"] or 0))
+            cr = sum(1 for r in g if r["outcome"] == "crash")
+            md.append(f"| {site} | {'on' if det else 'off'} | {len(g)} | {_pct(inv, len(g))} | "
+                      f"{_pct(clp, len(g))} | {_pct(cr, len(g))} |")
+    crashes = {}
+    for r in rows:
+        if r["outcome"] == "crash":
+            crashes.setdefault((r["site"], r["crash"]), []).append(r["run_id"])
+    md.append("\nCrashes (controller exceptions):\n")
+    for (site, msg), ids in sorted(crashes.items()):
+        md.append(f"- {site}: `{msg}` × {len(ids)} (e.g. {', '.join(ids[:3])})")
+    md.append("")
+
+    # Detector: coverage and false alarms
+    md.append("## Detector coverage and false alarms (A's sites)\n")
+    by_key = {(r["site"], r["bit"], r["trial"], r["detect"]): r for r in rows}
+    md.append("| site | band | not masked (off) | detected (on) | coverage | detected while masked (off) |"
+              " latency median / max (periods) |")
+    md.append("|---|---|---|---|---|---|---|")
+    for band in bands:
+        for site in A_SITES + ("all",):
+            keys = [k for k in by_key if k[3] == 0 and k[0] != "cmd_bitflip" and (site == "all" or k[0] == site)]
+            nm = det_nm = det_m = 0
+            lat = []
+            for k in keys:
+                off, on = by_key[k], by_key.get((k[0], k[1], k[2], 1))
+                if on is None:
+                    continue
+                masked_off = off["by_band"][band][0] == "masked"
+                if not masked_off:
+                    nm += 1
+                    det_nm += on["det_fired"] or 0
+                else:
+                    det_m += on["det_fired"] or 0
+                if on["det_fired"]:
+                    lat.append(on["det_latency"])
+            lat_s = f"{np.median(lat):.0f} / {max(lat)}" if lat else "–"
+            md.append(f"| {site} | {band:g} | {nm} | {det_nm} | {_pct(det_nm, nm)} | {det_m} | {lat_s} |")
+    on_rows = [r for r in rows if r["detect"] == 1]
+    fa = sum(r["det_false"] or 0 for r in on_rows)
+    fa_runs = [r["run_id"] for r in on_rows if r["det_false"]]
+    md.append(f"\nDetections with no fault pending (before k0, or after the first recovery): {fa} "
+              f"in {len(fa_runs)} of {len(on_rows)} runs {fa_runs[:10]}\n")
+    for band in bands:
+        for det in (0, 1):
+            g = [r for r in rows if r["detect"] == det and r["site"] != "cmd_bitflip"]
+            md.append(_md_shares(f"A's five sites, detector {'on' if det else 'off'}, b = {band:g} deg",
+                                 [("all", g)], band))
+
+    # Persistence
+    for band in bands:
+        md.append(f"## Persistence (periods), b = {band:g} deg\n")
+        md.append("| site | detector | n | median | p90 | max |")
+        md.append("|---|---|---|---|---|---|")
+        for site in ALL_SITES:
+            for det in (0, 1):
+                p = [r["by_band"][band][1] for r in rows if r["site"] == site and r["detect"] == det
+                     and r["by_band"][band][0] in ("recovered", "lost_reacquired")]
+                if p:
+                    md.append(f"| {site} | {'on' if det else 'off'} | {len(p)} | {np.median(p):.0f} | "
+                              f"{np.percentile(p, 90):.0f} | {max(p)} |")
+        md.append("")
+    _plot_persistence(rows, fb, img / "faults_persistence.png")
+    _plot_band(rows, img / "faults_band.png", fb)
+
+    # Decorrelation floor
+    if fl["n"]:
+        md.append(f"Second band: {fb:g} deg ({'given' if args.bands else 'the smallest multiple of 0.25 deg at which every floor run below is masked or recovered'}).\n")
+        md.append("## Decorrelation floor\n")
+        md.append(f"{fl['n']} runs with a flip of relative size < 2^-20, not masked at 0.1 deg, no "
+                  f"extra loss. d over their last 5 s, pooled: p50 {fl['p50']:.3f}, p90 {fl['p90']:.3f}, "
+                  f"p99 {fl['p99']:.3f}, p99.9 {fl['p999']:.3f}, max {fl['max']:.3f} deg. Largest d "
+                  f"from k0 + 3 s on, per run: median {fl['run_max_p50']:.3f}, max {fl['run_max_max']:.3f} deg.\n")
+        fr = [r for r in rows if r["detect"] == 0 and r["extra_losses"] == 0 and r["value_before"]
+              and r["value_after"] is not None
+              and abs(r["value_after"] - r["value_before"]) / abs(r["value_before"]) < 2.0 ** -20]
+        for band in bands:
+            c = {k: sum(1 for r in fr if r["by_band"][band][0] == k) for k in CLASSES}
+            md.append(f"- the same {len(fr)} small flips (including masked ones) at b = {band:g}: {c}")
+        md.append("")
+        _plot_floor(fl, img / "faults_floor.png", fb)
+
+    # Re-acquisition gap (spec_ctl_a.md §6, R4.5)
+    md.append("## Track time-outs and the re-acquisition gap\n")
+    md.append("Runs where A's track timed out (COAST -> ACQUIRE) more often than in the twin, and runs "
+              f"with a COAST stretch of `coast_max` ({COAST_MAX}) periods after k0 (the twin had none).\n")
+    md.append("| site | detector | n | more time-outs than twin | full-length coast | re-initialised more than twin |")
+    md.append("|---|---|---|---|---|---|")
+    for site in ALL_SITES:
+        for det in (0, 1):
+            g = [r for r in rows if r["site"] == site and r["detect"] == det]
+            if not g:
+                continue
+            to = sum(1 for r in g if (r["coast_to_acquire"] or 0) > (r["twin_coast_to_acquire"] or 0))
+            full = sum(1 for r in g if (r["coast_longest"] or 0) >= COAST_MAX - 1
+                       and (r["twin_coast_longest"] or 0) < COAST_MAX - 1)
+            twin_inits = {}
+            more = 0
+            for r in g:
+                tres = twin_inits.get(r["twin"])
+                if tres is None:
+                    tres = twin_inits[r["twin"]] = json.loads(
+                        (single_dir / "runs" / r["twin"] / "result.json").read_text()).get("n_inits", 0)
+                more += int((r["n_inits"] or 0) > tres)
+            md.append(f"| {site} | {'on' if det else 'off'} | {len(g)} | {_pct(to, len(g))} | "
+                      f"{_pct(full, len(g))} | {_pct(more, len(g))} |")
+    md.append("")
+
+    # Hypotheses (R9.3)
+    from jn_sim.classical import DEFAULTS
+
+    fx = 277.12812921
+    kss = kalman_steady_state(DEFAULTS["q"], (DEFAULTS["sigma_px"] / fx) ** 2, 0.01)
+    md.append("## Hypotheses\n")
+    md.append(f"Filter at steady state, a measurement every period: K0 = {kss['K0']:.3f}, "
+              f"K1 = {kss['K1']:.2f} s^-1, |eig((I - KH)F)| = {', '.join(f'{abs(e):.3f}' for e in kss['eig'])}; "
+              f"an error falls 10x in {kss['periods_per_decade']:.1f} periods.\n")
+    for band in bands:
+        md.append(f"kf_x by element kind, detector off, b = {band:g} deg:\n")
+        for kind, elems in (("angle", (0, 2)), ("rate", (1, 3))):
+            g = [r for r in rows if r["site"] == "kf_x" and r["detect"] == 0 and r["elem"] in elems]
+            p = [r["by_band"][band][1] for r in g if r["by_band"][band][0] in ("recovered", "lost_reacquired")]
+            reinit = [r for r in g if r["by_band"][band][0] in ("recovered", "lost_reacquired")]
+            md.append(f"- {kind}: n {len(g)}, shares {_fmt_shares(_shares(g, band))}; persistence "
+                      f"median {np.median(p) if p else float('nan'):.0f}, p90 "
+                      f"{np.percentile(p, 90) if p else float('nan'):.0f} periods (n {len(p)}); "
+                      f"recovered runs with more re-inits than the twin: "
+                      f"{sum(1 for r in reinit if (r['n_inits'] or 0) > _twin_inits(single_dir, r))}")
+        md.append("")
+    for site in ("kf_x", "kf_P", "pid_i", "meas", "cmd"):
+        g = [r for r in rows if r["site"] == site and r["detect"] == 0]
+        if not g:
+            continue
+        md.append(f"- {site} (off): max d over all runs {max(r['max_dev_deg'] or 0 for r in g):.2f} deg; "
+                  f"median of max d {np.median([r['max_dev_deg'] or 0 for r in g]):.3f}; "
+                  f"runs with extra losses {sum(1 for r in g if r['extra_losses'])}; crashes "
+                  f"{sum(1 for r in g if r['outcome'] == 'crash')}")
+    g = [r for r in rows if r["site"] == "pid_i" and r["detect"] == 0]
+    cap = math.radians(DEFAULTS["i_max_deg"]) / DEFAULTS["ki"]
+    big = [r for r in g if r["value_after"] is not None and not (abs(r["value_after"]) <= cap)]
+    md.append(f"- pid_i flips that left |ki * i| > i_max (or non-finite): {len(big)}; their max d: "
+              f"median {np.median([r['max_dev_deg'] for r in big]) if big else float('nan'):.3f}, "
+              f"max {max([r['max_dev_deg'] for r in big], default=float('nan')):.3f} deg; "
+              f"extra losses {sum(1 for r in big if r['extra_losses'])}")
+    md.append("")
+    md.append("Perception against state and control (detector off), non-masked and lost-or-crash shares:\n")
+    for band in bands:
+        for site in ("meas", "kf_x", "kf_P", "pid_i", "cmd"):
+            g = [r for r in rows if r["site"] == site and r["detect"] == 0]
+            if not g:
+                continue
+            s = _shares(g, band)
+            md.append(f"- b = {band:g}, {site}: not masked {100 - s['masked']:.1f} %, lost or crash "
+                      f"{s['lost_reacquired'] + s['lost_not_recovered'] + s['crash']:.1f} %, degraded "
+                      f"{s['degraded']:.1f} %")
+    md.append("")
+
+    # R9.2 rates
+    if rate_dir is not None:
+        rate_rows = [r for r in _read_csv(rate_dir / "campaign.csv") if r["kind"] == "rate"]
+        md.append(f"## Fault rates ({rate_dir.name}, {len(rate_rows)} runs)\n")
+        rinfo = json.loads((rate_dir / "campaign.json").read_text())
+        md.append(tables_md(rate_rows, rinfo["settings"]).split("\n", 2)[2])
+        md.append("| site | p | detector | runs with a crash | runs changed (d > 0.1 deg or a loss) | "
+                  "runs with non-finite cmds | with clamped cmds | reacq max (s, worst) |")
+        md.append("|---|---|---|---|---|---|---|---|")
+        for det in (0, 1):
+            for site in ALL_SITES:
+                for p in sorted({float(r["p"]) for r in rate_rows}):
+                    g = [r for r in rate_rows if r["site"] == site and float(r["p"]) == p
+                         and int(r["detect"]) == det]
+                    if not g:
+                        continue
+                    md.append(
+                        f"| {site} | {p:g} | {'on' if det else 'off'} | "
+                        f"{sum(1 for r in g if r['outcome'] == 'crash')} | "
+                        f"{sum(1 for r in g if r['outcome'] != 'masked')}/{len(g)} | "
+                        f"{sum(1 for r in g if int(r['cmd_invalid'] or 0) > int(r['twin_cmd_invalid'] or 0))} | "
+                        f"{sum(1 for r in g if int(r['cmd_clamped'] or 0) > int(r['twin_cmd_clamped'] or 0))} | "
+                        f"{max(float(r['reacq_max_s'] or 0) for r in g):.2f} |")
+        md.append("")
+        rdet = [r for r in _read_csv(rate_dir / "campaign.csv") if r["kind"] == "twin" and int(r["detect"])]
+        md.append(f"Rate twins with the detector on: {len(rdet)}, detections "
+                  f"{sum(int(r['det_n'] or 0) for r in rdet)}.\n")
+        _plot_rates(rate_rows, img / "faults_rates.png")
+    (single_dir / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print(f"written: {_rel(single_dir / 'report.md')} and {_rel(img)}/faults_*.png")
+    return 0
+
+
+def _fmt_shares(s: dict[str, float]) -> str:
+    return ", ".join(f"{CLASS_LABEL[c]} {v:.0f}" for c, v in s.items() if v)
+
+
+_TWIN_INITS: dict[str, int] = {}
+
+
+def _twin_inits(cdir: Path, r: dict) -> int:
+    key = str(cdir / r["twin"])
+    if key not in _TWIN_INITS:
+        _TWIN_INITS[key] = json.loads((cdir / "runs" / r["twin"] / "result.json").read_text()).get("n_inits", 0)
+    return _TWIN_INITS[key]
+
+
+# --------------------------------------------------------------------------- #
+# The R7 Jetson sample
+# --------------------------------------------------------------------------- #
+def pick_sample(single_rows: list[dict], rate_rows: list[dict], n_rate: int = 6) -> list[dict]:
+    """About 50 runs for R7.1: one single-fault run per site, bit class and
+    detector setting (preferring runs that weren't masked, and covering
+    every outcome class that occurred), a few rate runs, and their twins.
+
+    Deterministic: within a stratum, the runs are ranked by run_id."""
+    chosen: list[dict] = []
+    seen_classes: set[str] = set()
+    strata = [(s, c, d) for d in (0, 1) for s in ALL_SITES for c in ("sign", "exponent", "mantissa")
+              if not (s == "cmd_bitflip" and d)]
+    for site, cls, det in strata:
+        g = sorted((r for r in single_rows if r["site"] == site and r["bit_class"] == cls
+                    and int(r["detect"]) == det), key=lambda r: r["run_id"])
+        if not g:
+            continue
+        # a class not yet in the sample first, then any non-masked run, then the first
+        pick = next((r for r in g if r["outcome"] not in seen_classes and r["outcome"] != "masked"), None)
+        pick = pick or next((r for r in g if r["outcome"] != "masked"), None) or g[0]
+        chosen.append(pick)
+        seen_classes.add(pick["outcome"])
+    for cls in CLASSES:  # any class still missing
+        if cls not in seen_classes:
+            extra = sorted((r for r in single_rows if r["outcome"] == cls), key=lambda r: r["run_id"])
+            if extra:
+                chosen.append(extra[0])
+                seen_classes.add(cls)
+    rates = sorted({float(r["p"]) for r in rate_rows})
+    plan = [("kf_x", 0, "track-sine-v1"), ("pid_i", 0, "track-random-v1"), ("cmd_bitflip", 0, "track-step-v1"),
+            ("meas", 1, "track-sine-v1"), ("kf_P", 1, "track-step-v1"), ("cmd", 1, "track-random-v1")]
+    for i, (site, det, sc) in enumerate(plan[:n_rate]):
+        p = rates[-1] if i % 2 == 0 else rates[len(rates) // 2]
+        g = sorted((r for r in rate_rows if r["site"] == site and int(r["detect"]) == det
+                    and r["scenario"] == sc and float(r["p"]) == p), key=lambda r: int(r["seed"]))
+        if g:
+            chosen.append(g[i % len(g)])
+    return chosen
+
+
+def cmd_sample(args) -> int:
+    single_dir, rate_dir = Path(args.single), Path(args.rate)
+    srows = [r for r in _read_csv(single_dir / "campaign.csv") if r["kind"] == "single"]
+    rrows_all = _read_csv(rate_dir / "campaign.csv")
+    rrows = [r for r in rrows_all if r["kind"] == "rate"]
+    chosen = pick_sample(srows, rrows)
+    twins = {}
+    for r in chosen:
+        cdir = single_dir if r["kind"] == "single" else rate_dir
+        twins.setdefault((r["scenario"], int(r["seed"]), int(r["detect"])), (cdir, r["twin"]))
+    lines = ["# R7 Jetson confirmation sample (spec_faults.md R7.1)",
+             f"# single: {single_dir.name}, rate: {rate_dir.name}",
+             "# Jetson: jn-sim ctl --controller classical [--param detect=1] [--fault SPEC] --once "
+             "--listen <board>:5555",
+             "# Mac:    jn-sim run --scenario SCENARIO --seed SEED --mode lockstep "
+             "--controller tcp://<board>:5555",
+             "# Mac reference runs (full periods.csv): jetson_sample_mac/ next to this file",
+             "# columns: run_id  campaign  scenario  seed  detect  fault  outcome_at_0.1deg", ""]
+    entries = []
+    for r in chosen:
+        entries.append((r["run_id"], "single" if r["kind"] == "single" else "rate", r["scenario"],
+                        int(r["seed"]), int(r["detect"]), r["fault"], r["outcome"]))
+    for (sc, seed, det), (cdir, tid) in sorted(twins.items()):
+        entries.append((tid, "single" if cdir == single_dir else "rate", sc, seed, det, "", "twin"))
+    for e in entries:
+        lines.append("  ".join(str(x) if x != "" else "-" for x in e))
+    out = single_dir / "jetson_sample.txt"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{len(entries)} runs ({len(chosen)} faulted, {len(twins)} twins): {_rel(out)}")
+    if args.no_rerun:
+        return 0
+    # Mac reference runs with every periods.csv kept, and a check that they
+    # reproduce the campaign's rows.
+    sub = single_dir / "jetson_sample_mac"
+    jobs = []
+    for run_id, camp, sc, seed, det, fault, _ in entries:
+        cdir = single_dir if camp == "single" else rate_dir
+        src = _read_csv(cdir / "runlist.csv")
+        r = next(x for x in src if x["run_id"] == run_id)
+        info = json.loads((cdir / "campaign.json").read_text())
+        jobs.append({**_typed(r), "campaign_dir": str(cdir), "settings": info["settings"],
+                     "subdir": str(Path(os.path.relpath(sub, cdir))), "keep_periods": True})
+    results: dict[str, dict] = {}
+
+    def on_done(job, row):
+        results[job["run_id"]] = row
+
+    ok = _run_jobs(jobs, args.jobs, on_done)
+    bad = []
+    skip = {"_timing", "kept_periods", "status"}
+    for job in jobs:
+        cdir = Path(job["campaign_dir"])
+        ref = json.loads((cdir / "runs" / job["run_id"] / "result.json").read_text())
+        got = results.get(job["run_id"], {})
+        diff = [k for k in ref if k not in skip and _cell(ref.get(k)) != _cell(got.get(k))]
+        if diff:
+            bad.append((job["run_id"], diff[:5]))
+    print(f"Mac reruns: {len(results)} of {len(jobs)}, differing from the campaign: {bad or 'none'}")
+    return 0 if ok and not bad else 1
+
+
+# --------------------------------------------------------------------------- #
 # compare, ctl-us
 # --------------------------------------------------------------------------- #
 def _run_dirs(folder: Path, with_detect: bool = True) -> dict[tuple, Path]:
@@ -1035,7 +1768,24 @@ def main(argv: list[str] | None = None) -> int:
                    help="match runs regardless of the detector setting (R4.4 against R3.4)")
     p = sub.add_parser("ctl-us", help="pooled ctl_us p50 per folder")
     p.add_argument("folders", nargs="+")
+    p = sub.add_parser("report", help="tables (report.md) and plots for docs/faults_a.md (R9)")
+    p.add_argument("--single", required=True, help="the single-fault campaign folder")
+    p.add_argument("--rate", help="the fault-rate campaign folder")
+    p.add_argument("--bands", type=float, nargs="*", default=[],
+                   help="a second band (deg) to classify at, besides dev_band_deg (default: the "
+                   "smallest multiple of 0.25 deg at which every decorrelation-floor run is masked "
+                   "or recovered)")
+    p.add_argument("--img", default=str(_REPO / "docs" / "img"))
+    p = sub.add_parser("sample", help="pick the R7 Jetson sample and rerun it on the Mac")
+    p.add_argument("--single", required=True)
+    p.add_argument("--rate", required=True)
+    p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--no-rerun", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "report":
+        return cmd_report(args)
+    if args.cmd == "sample":
+        return cmd_sample(args)
     if args.cmd == "run":
         if not args.resume and not args.campaign:
             ap.error("run needs --campaign or --resume")
