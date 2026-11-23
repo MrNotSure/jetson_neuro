@@ -1052,7 +1052,8 @@ def floor_stats(cdir: Path, rows: list[dict]) -> dict[str, Any]:
     2^-20 of itself, not masked at 0.1 deg and no extra loss. Their d over
     the last 5 s, pooled, and each run's largest d from 3 s after k0 on;
     ``band``: the smallest multiple of 0.25 deg at which every floor run is
-    masked or recovered."""
+    masked, so that leaving the band is more than the noise between two
+    healthy runs and persistence isn't set by a late noise excursion."""
     tails, maxes, ids = [], [], []
     for r in rows:
         if r["detect"] or r["by_band"][min(r["by_band"])][0] in ("masked", "crash", "not_injected"):
@@ -1081,7 +1082,7 @@ def floor_stats(cdir: Path, rows: list[dict]) -> dict[str, Any]:
     for b in np.arange(0.25, 10.01, 0.25):
         ok = all(outcome_at(json.loads(by_id[i]["dev_records"]), by_id[i]["k0"], by_id[i]["n_periods"],
                             by_id[i]["extra_losses"], by_id[i]["in_view_end"], float(b), DEV_HOLD)[0]
-                 in ("masked", "recovered") for i in ids)
+                 == "masked" for i in ids)
         if ok:
             band = float(b)
             break
@@ -1168,7 +1169,8 @@ def _plot_persistence(rows: list[dict], band: float, path: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True, sharex=True)
+    site_color = dict(zip(ALL_SITES, ("#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#a6761d")))
     for j, det in enumerate((0, 1)):
         ax = axes[j]
         for site in ALL_SITES:
@@ -1178,8 +1180,8 @@ def _plot_persistence(rows: list[dict], band: float, path: Path) -> None:
                 continue
             p = np.asarray(p, dtype=float)
             ax.step(np.concatenate([[0], p]), np.arange(p.size + 1) / p.size * 100, where="post",
-                    label=f"{site} (n = {p.size})")
-        ax.set_xscale("symlog", linthresh=10)
+                    color=site_color[site], label=f"{site} (n = {p.size})")
+        ax.set_xlim(left=0)
         ax.set_xlabel("persistence (periods of 10 ms, from k0 until d stays within the band)")
         ax.set_title(f"detector {'on' if det else 'off'}", fontsize=10)
         ax.grid(alpha=0.3)
@@ -1228,6 +1230,7 @@ def _plot_rates(rate_rows: list[dict], path: Path) -> None:
                ("extra_losses", "extra target losses per run"),
                ("success", "episode success (share)")]
     rates = sorted({float(r["p"]) for r in rate_rows})
+    site_color = dict(zip(ALL_SITES, ("#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#a6761d")))
     for ax, (key, label) in zip(axes, metrics):
         for site in ALL_SITES:
             for det, ls in ((0, "-"), (1, "--")):
@@ -1239,7 +1242,7 @@ def _plot_rates(rate_rows: list[dict], path: Path) -> None:
                     ys.append(np.mean(vals) if vals else np.nan)
                 if np.all(np.isnan(ys)):
                     continue
-                ax.plot(rates, ys, ls, marker="o", ms=3,
+                ax.plot(rates, ys, ls, marker="o", ms=3, color=site_color[site],
                         label=f"{site}{' (detector on)' if det else ''}")
         ax.set_xscale("log")
         ax.set_xlabel("fault rate p per decision")
@@ -1247,8 +1250,8 @@ def _plot_rates(rate_rows: list[dict], path: Path) -> None:
         ax.grid(alpha=0.3)
     axes[0].set_yscale("symlog", linthresh=0.1)
     axes[2].legend(fontsize=7, loc="lower left")
-    fig.suptitle("Fault rates: sine, random and step, seeds 0-9, against each run's clean twin",
-                 fontsize=11)
+    fig.suptitle("Fault rates: sine, random and step, seeds 0-9, against each run's clean twin "
+                 "(solid: detector off, dashed: on)", fontsize=11)
     fig.tight_layout()
     fig.savefig(path, dpi=110)
     plt.close(fig)
@@ -1433,7 +1436,7 @@ def cmd_report(args) -> int:
 
     # Decorrelation floor
     if fl["n"]:
-        md.append(f"Second band: {fb:g} deg ({'given' if args.bands else 'the smallest multiple of 0.25 deg at which every floor run below is masked or recovered'}).\n")
+        md.append(f"Second band: {fb:g} deg ({'given' if args.bands else 'the smallest multiple of 0.25 deg at which every floor run below is masked'}).\n")
         md.append("## Decorrelation floor\n")
         md.append(f"{fl['n']} runs with a flip of relative size < 2^-20, not masked at 0.1 deg, no "
                   f"extra loss. d over their last 5 s, pooled: p50 {fl['p50']:.3f}, p90 {fl['p90']:.3f}, "
@@ -1680,6 +1683,8 @@ def _run_dirs(folder: Path, with_detect: bool = True) -> dict[tuple, Path]:
     unless ``with_detect`` is False, the detector setting)."""
     out: dict[tuple, Path] = {}
     for meta_p in sorted(folder.rglob("meta.json")):
+        if ".incomplete" in meta_p.parent.name or (meta_p.parent / "INCOMPLETE").exists():
+            continue  # an interrupted attempt, kept aside (see _rename_aside)
         meta = json.loads(meta_p.read_text())
         fault = (meta.get("controller") or {}).get("fault")
         params = (meta.get("controller") or {}).get("params") or {}
@@ -1773,8 +1778,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--rate", help="the fault-rate campaign folder")
     p.add_argument("--bands", type=float, nargs="*", default=[],
                    help="a second band (deg) to classify at, besides dev_band_deg (default: the "
-                   "smallest multiple of 0.25 deg at which every decorrelation-floor run is masked "
-                   "or recovered)")
+                   "smallest multiple of 0.25 deg at which every decorrelation-floor run is masked)")
     p.add_argument("--img", default=str(_REPO / "docs" / "img"))
     p = sub.add_parser("sample", help="pick the R7 Jetson sample and rerun it on the Mac")
     p.add_argument("--single", required=True)
