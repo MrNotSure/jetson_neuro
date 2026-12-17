@@ -1,0 +1,12 @@
+2026-12-17T11:31:27Z
+NEXT                            LEFT LAST                        PASSED UNIT                         ACTIVATES
+Thu 2026-12-17 12:31:50 CET      22s Thu 2026-12-17 12:05:51 CET      - anacron.timer                anacron.service
+Thu 2026-12-17 13:00:00 CET    28min -                                - fake-hwclock-save.timer      fake-hwclock-save.service
+Thu 2026-12-17 16:19:34 CET 3h 48min Sun 2026-12-13 23:10:12 CET      - man-db.timer                 man-db.service
+Fri 2026-12-18 00:00:00 CET      11h Thu 2026-12-17 12:05:51 CET      - dpkg-db-backup.timer         dpkg-db-backup.service
+Fri 2026-12-18 12:31:26 CET      23h Thu 2026-12-17 12:31:26 CET 1s ago systemd-tmpfiles-clean.timer systemd-tmpfiles-clean.service
+Sun 2026-12-20 03:10:14 CET   2 days Sun 2026-12-13 22:53:34 CET      - e2scrub_all.timer            e2scrub_all.service
+Mon 2026-12-21 00:31:19 CET   3 days Thu 2026-12-17 12:05:51 CET      - fstrim.timer                 fstrim.service
+-                                  - -                                - apport-autoreport.timer      apport-autoreport.service
+3905 bash -c date -u +%FT%TZ; systemctl list-timers --all --no-pager | head -9; pgrep -af "[j]n_sim" || echo no-jn_sim; systemctl is-active fake-hwclock-save.timer
+active

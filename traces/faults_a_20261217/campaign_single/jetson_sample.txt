@@ -1,0 +1,64 @@
+# R7 Jetson confirmation sample (spec_faults.md R7.1)
+# single: faults_20261123T082438Z_single, rate: faults_20261123T100027Z_rate
+# Jetson: jn-sim ctl --controller classical [--param detect=1] [--fault SPEC] --once --listen <board>:5555
+# Mac:    jn-sim run --scenario SCENARIO --seed SEED --mode lockstep --controller tcp://<board>:5555
+# Mac reference runs (full periods.csv): jetson_sample_mac/ next to this file
+# columns: run_id  campaign  scenario  seed  detect  fault  outcome_at_0.1deg
+
+s_meas_b63_t0_d0  single  track-sine-v1  6  0  meas:k=1374,elem=0,bit=63  degraded
+s_meas_b52_t0_d0  single  track-sine-v1  6  0  meas:k=767,elem=2,bit=52  degraded
+s_meas_b01_t3_d0  single  track-random-v1  6  0  meas:k=922,elem=0,bit=1  degraded
+s_kf_x_b63_t0_d0  single  track-sine-v1  6  0  kf_x:k=1548,elem=3,bit=63  degraded
+s_kf_x_b52_t0_d0  single  track-sine-v1  6  0  kf_x:k=1599,elem=0,bit=52  degraded
+s_kf_x_b06_t2_d0  single  track-sine-v1  4  0  kf_x:k=557,elem=3,bit=6  degraded
+s_kf_P_b63_t0_d0  single  track-sine-v1  6  0  kf_P:k=1592,elem=3,bit=63  degraded
+s_kf_P_b52_t0_d0  single  track-sine-v1  6  0  kf_P:k=1903,elem=2,bit=52  degraded
+s_kf_P_b11_t8_d0  single  track-sine-v1  4  0  kf_P:k=322,elem=5,bit=11  degraded
+s_pid_i_b63_t0_d0  single  track-sine-v1  6  0  pid_i:k=772,elem=1,bit=63  degraded
+s_pid_i_b52_t0_d0  single  track-sine-v1  6  0  pid_i:k=1913,elem=0,bit=52  degraded
+s_pid_i_b04_t6_d0  single  track-sine-v1  5  0  pid_i:k=393,elem=1,bit=4  degraded
+s_cmd_b63_t0_d0  single  track-sine-v1  6  0  cmd:k=1425,elem=1,bit=63  degraded
+s_cmd_b62_t0_d0  single  track-sine-v1  1  0  cmd:k=1059,elem=0,bit=62  crash
+s_cmd_b11_t6_d0  single  track-sine-v1  3  0  cmd:k=735,elem=0,bit=11  degraded
+s_cmd_bitflip_b31_t0_d0  single  track-sine-v1  0  0  cmd_bitflip:k=737,elem=1,bit=31  degraded
+s_cmd_bitflip_b23_t0_d0  single  track-sine-v1  6  0  cmd_bitflip:k=1564,elem=1,bit=23  degraded
+s_cmd_bitflip_b00_t0_d0  single  track-sine-v1  0  0  cmd_bitflip:k=1450,elem=0,bit=0  degraded
+s_meas_b63_t0_d1  single  track-sine-v1  6  1  meas:k=1374,elem=0,bit=63  degraded
+s_meas_b52_t0_d1  single  track-sine-v1  6  1  meas:k=767,elem=2,bit=52  degraded
+s_meas_b01_t3_d1  single  track-random-v1  6  1  meas:k=922,elem=0,bit=1  degraded
+s_kf_x_b63_t0_d1  single  track-sine-v1  6  1  kf_x:k=1548,elem=3,bit=63  degraded
+s_kf_x_b52_t0_d1  single  track-sine-v1  6  1  kf_x:k=1599,elem=0,bit=52  degraded
+s_kf_x_b06_t2_d1  single  track-sine-v1  4  1  kf_x:k=557,elem=3,bit=6  degraded
+s_kf_P_b63_t0_d1  single  track-sine-v1  6  1  kf_P:k=1592,elem=3,bit=63  degraded
+s_kf_P_b52_t0_d1  single  track-sine-v1  6  1  kf_P:k=1903,elem=2,bit=52  degraded
+s_kf_P_b11_t8_d1  single  track-sine-v1  4  1  kf_P:k=322,elem=5,bit=11  degraded
+s_pid_i_b63_t0_d1  single  track-sine-v1  6  1  pid_i:k=772,elem=1,bit=63  degraded
+s_pid_i_b52_t0_d1  single  track-sine-v1  6  1  pid_i:k=1913,elem=0,bit=52  degraded
+s_pid_i_b04_t6_d1  single  track-sine-v1  5  1  pid_i:k=393,elem=1,bit=4  degraded
+s_cmd_b63_t0_d1  single  track-sine-v1  6  1  cmd:k=1425,elem=1,bit=63  degraded
+s_cmd_b52_t0_d1  single  track-sine-v1  6  1  cmd:k=1289,elem=0,bit=52  degraded
+s_cmd_b11_t6_d1  single  track-sine-v1  3  1  cmd:k=735,elem=0,bit=11  degraded
+s_cmd_b00_t0_d0  single  track-sine-v1  0  0  cmd:k=662,elem=0,bit=0  masked
+s_cmd_b62_t1_d0  single  track-random-v1  1  0  cmd:k=1214,elem=0,bit=62  lost_not_recovered
+r_kf_x_p1e-02_sine_s0_d0  rate  track-sine-v1  0  0  kf_x:p=0.01  changed
+r_pid_i_p1e-03_random_s1_d0  rate  track-random-v1  1  0  pid_i:p=0.001  changed
+r_cmd_bitflip_p1e-02_step_s2_d0  rate  track-step-v1  2  0  cmd_bitflip:p=0.01  changed
+r_meas_p1e-03_sine_s3_d1  rate  track-sine-v1  3  1  meas:p=0.001  changed
+r_kf_P_p1e-02_step_s4_d1  rate  track-step-v1  4  1  kf_P:p=0.01  changed
+r_cmd_p1e-03_random_s5_d1  rate  track-random-v1  5  1  cmd:p=0.001  changed
+t_random_s1_d0  single  track-random-v1  1  0  -  twin
+t_random_s5_d1  rate  track-random-v1  5  1  -  twin
+t_random_s6_d0  single  track-random-v1  6  0  -  twin
+t_random_s6_d1  single  track-random-v1  6  1  -  twin
+t_sine_s0_d0  single  track-sine-v1  0  0  -  twin
+t_sine_s1_d0  single  track-sine-v1  1  0  -  twin
+t_sine_s3_d0  single  track-sine-v1  3  0  -  twin
+t_sine_s3_d1  single  track-sine-v1  3  1  -  twin
+t_sine_s4_d0  single  track-sine-v1  4  0  -  twin
+t_sine_s4_d1  single  track-sine-v1  4  1  -  twin
+t_sine_s5_d0  single  track-sine-v1  5  0  -  twin
+t_sine_s5_d1  single  track-sine-v1  5  1  -  twin
+t_sine_s6_d0  single  track-sine-v1  6  0  -  twin
+t_sine_s6_d1  single  track-sine-v1  6  1  -  twin
+t_step_s2_d0  rate  track-step-v1  2  0  -  twin
+t_step_s4_d1  rate  track-step-v1  4  1  -  twin

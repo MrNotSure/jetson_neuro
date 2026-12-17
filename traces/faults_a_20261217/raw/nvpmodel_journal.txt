@@ -1,0 +1,9 @@
+Dec 13 23:00:02 jetson systemd[1]: Starting nvpmodel.service - nvpmodel service...
+Dec 13 23:00:02 jetson nvpmodel.sh[1630]: NVPM WARN: Golden image context is already created
+Dec 13 23:00:02 jetson nvpmodel.sh[1630]: NVPM WARN: Reboot required for changing to this power mode: 1
+Dec 13 23:00:02 jetson nvpmodel.sh[1630]: NVPM WARN: DO YOU WANT TO REBOOT NOW? enter YES/yes to confirm:
+Dec 13 23:00:02 jetson nvpmodel.sh[1630]: NVPM ERROR: bad input!
+Dec 13 23:00:02 jetson nvpmodel.sh[1630]: NVPM ERROR: optMask is 2, no request for power mode
+Dec 13 23:00:02 jetson systemd[1]: nvpmodel.service: Main process exited, code=exited, status=234/n/a
+Dec 13 23:00:02 jetson systemd[1]: nvpmodel.service: Failed with result 'exit-code'.
+Dec 13 23:00:02 jetson systemd[1]: Failed to start nvpmodel.service - nvpmodel service.

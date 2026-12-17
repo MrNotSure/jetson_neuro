@@ -1,0 +1,59 @@
+PASS r_cmd_bitflip_p1e-02_step_s2_d0    rate   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS r_cmd_p1e-03_random_s5_d1          rate   first diff: k=2574 cmd_pan                     d rms +0.00123 deg; losses 0/0; success 1/1, unrec 0/0
+PASS r_kf_P_p1e-02_step_s4_d1           rate   first diff: k=2854 cmd_tilt                    d rms -0.00003 deg; losses 0/0; success 1/1, unrec 0/0
+PASS r_kf_x_p1e-02_sine_s0_d0           rate   first diff: k=1273 cmd_tilt                    d rms +0.00046 deg; losses 0/0; success 1/1, unrec 0/0
+PASS r_meas_p1e-03_sine_s3_d1           rate   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS r_pid_i_p1e-03_random_s1_d0        rate   first diff: k=1163 cmd_pan                     d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS s_cmd_b00_t0_d0                    single first diff: identical                          d rms +0.00000 deg; losses 0/0; masked/masked vs masked/masked
+PASS s_cmd_b11_t6_d0                    single first diff: k=2263 cmd_tilt (at/after k0)      d rms -0.00071 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_b11_t6_d1                    single first diff: k=2263 cmd_tilt (at/after k0)      d rms -0.00071 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_b52_t0_d1                    single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_b62_t0_d0                    single first diff: k=1061 cmd_tilt (at/after k0)      d rms +0.00000 deg; losses 0/0; crash/crash vs crash/crash
+PASS s_cmd_b62_t1_d0                    single first diff: k=1216 cmd_pan (at/after k0)       d rms -1.19067 deg; losses 2/9; lost_not_recovered/lost_not_recovered vs lost_not_recovered/lost_not_recovered
+PASS s_cmd_b63_t0_d0                    single first diff: k=2850 cmd_tilt (at/after k0)      d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_b63_t0_d1                    single first diff: k=2850 cmd_tilt (at/after k0)      d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_bitflip_b00_t0_d0            single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_bitflip_b23_t0_d0            single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_cmd_bitflip_b31_t0_d0            single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+FAIL s_kf_P_b11_t8_d0                   single first diff: k=2708 cmd_tilt (at/after k0)      d rms +0.00173 deg; losses 0/0; masked/masked vs degraded/masked
+FAIL s_kf_P_b11_t8_d1                   single first diff: k=2708 cmd_tilt (at/after k0)      d rms +0.00173 deg; losses 0/0; masked/masked vs degraded/masked
+PASS s_kf_P_b52_t0_d0                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_P_b52_t0_d1                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_P_b63_t0_d0                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_P_b63_t0_d1                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+FAIL s_kf_x_b06_t2_d0                   single first diff: k=2708 cmd_tilt (at/after k0)      d rms +0.00173 deg; losses 0/0; masked/masked vs degraded/masked
+FAIL s_kf_x_b06_t2_d1                   single first diff: k=2708 cmd_tilt (at/after k0)      d rms +0.00173 deg; losses 0/0; masked/masked vs degraded/masked
+PASS s_kf_x_b52_t0_d0                   single first diff: k=2289 cmd_pan (at/after k0)       d rms -0.00148 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_x_b52_t0_d1                   single first diff: k=2289 cmd_pan (at/after k0)       d rms -0.00148 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_x_b63_t0_d0                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_kf_x_b63_t0_d1                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_meas_b01_t3_d0                   single first diff: k=461 cmd_tilt (before k0)         d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_meas_b01_t3_d1                   single first diff: k=461 cmd_tilt (before k0)         d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_meas_b52_t0_d0                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/recovered vs degraded/recovered
+PASS s_meas_b52_t0_d1                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_meas_b63_t0_d0                   single first diff: k=1989 cmd_pan (at/after k0)       d rms -0.00000 deg; losses 0/0; degraded/recovered vs degraded/recovered
+PASS s_meas_b63_t0_d1                   single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b04_t6_d0                  single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b04_t6_d1                  single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b52_t0_d0                  single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b52_t0_d1                  single first diff: identical                          d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b63_t0_d0                  single first diff: k=1565 cmd_tilt (at/after k0)      d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS s_pid_i_b63_t0_d1                  single first diff: k=1565 cmd_tilt (at/after k0)      d rms +0.00000 deg; losses 0/0; degraded/masked vs degraded/masked
+PASS t_random_s1_d0                     twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_random_s5_d1                     twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_random_s6_d0                     twin   first diff: k=461 cmd_tilt                     d rms -0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_random_s6_d1                     twin   first diff: k=461 cmd_tilt                     d rms -0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s0_d0                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s1_d0                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s3_d0                       twin   first diff: k=2992 cmd_pan                     d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s3_d1                       twin   first diff: k=2992 cmd_pan                     d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s4_d0                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s4_d1                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s5_d0                       twin   first diff: k=1991 cmd_tilt                    d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s5_d1                       twin   first diff: k=1991 cmd_tilt                    d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s6_d0                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_sine_s6_d1                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_step_s2_d0                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+PASS t_step_s4_d1                       twin   first diff: identical                          d rms +0.00000 deg; losses 0/0; success 1/1, unrec 0/0
+
+57 runs: 53 pass, 4 fail ['s_kf_P_b11_t8_d0', 's_kf_P_b11_t8_d1', 's_kf_x_b06_t2_d0', 's_kf_x_b06_t2_d1']; 30 bit-identical; diverging before k0: ['s_meas_b01_t3_d0', 's_meas_b01_t3_d1']; max |d rms_deg| 1.19067 deg (excluding single faults: 0.00123)

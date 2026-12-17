@@ -1,0 +1,96 @@
+{
+  "status": "completed",
+  "reason": null,
+  "scenario_exact": false,
+  "achieved_hz": 746.5500676501648,
+  "episodes": [
+    {
+      "episode": 0,
+      "periods": 3000,
+      "error": {
+        "rms_deg": 0.2852389153579086,
+        "max_deg": 2.5975968464025354,
+        "rms_px_in_view": 1.3797350052674746,
+        "max_px_in_view": 12.572667194027739,
+        "rms_deg_in_view": 0.2852389153579699,
+        "max_deg_in_view": 2.597596846402633
+      },
+      "mission": {
+        "in_fov_fraction": 1.0,
+        "target_losses": 0,
+        "reacquire_mean_s": 0.0,
+        "reacquire_max_s": 0.0,
+        "unrecovered_losses": 0,
+        "longest_out_of_view_s": 0.0,
+        "success": true
+      },
+      "events": {
+        "mean": 168.96566666666666,
+        "p95": 269.0,
+        "max": 912.0
+      }
+    }
+  ],
+  "overall": {
+    "periods": 3000,
+    "episodes": 1,
+    "error": {
+      "rms_deg": 0.2852389153579086,
+      "max_deg": 2.5975968464025354,
+      "rms_px_in_view": 1.3797350052674746,
+      "max_px_in_view": 12.572667194027739,
+      "rms_deg_in_view": 0.2852389153579699,
+      "max_deg_in_view": 2.597596846402633
+    },
+    "mission": {
+      "in_fov_fraction": 1.0,
+      "target_losses": 0,
+      "reacquire_mean_s": 0.0,
+      "reacquire_max_s": 0.0,
+      "unrecovered_losses": 0,
+      "longest_out_of_view_s": 0.0,
+      "success": true
+    },
+    "events_per_period": {
+      "mean": 168.96566666666666,
+      "p95": 269.0,
+      "max": 912.0
+    },
+    "timing": {
+      "sim_us": {
+        "mean": 1190.2166666666667,
+        "p99": 2854.169999999996,
+        "max": 27084.0
+      },
+      "ctl_us": {
+        "mean": 81.41025699999996,
+        "p99": 257.6364899999988,
+        "max": 2132.459
+      },
+      "rtt_us": {
+        "mean": 92.40112366666641,
+        "p99": 305.6012499999976,
+        "max": 2168.917
+      },
+      "link_us": {
+        "mean": 10.990866666666651,
+        "p99": 35.58841999999987,
+        "max": 947.167
+      },
+      "send_lateness_us": {
+        "mean": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "misses": 0,
+    "cmd_invalid": 0,
+    "cmd_clamped": 0,
+    "ctl_flags": {
+      "fault": 3,
+      "detect": 0,
+      "recover": 0
+    },
+    "success_rate": 1.0
+  }
+}

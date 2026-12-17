@@ -1,0 +1,8 @@
+# 2026-12-17T10:59:55Z ./.venv/bin/jn-sim run --scenario track-random-v1 --seed 1 --mode lockstep --controller tcp://127.0.0.1:5556 --out runs/jetson_sample_20261217/r_pid_i_p1e-03_random_s1_d0
+run directory: runs/jetson_sample_20261217/r_pid_i_p1e-03_random_s1_d0/20261217T105942Z_random_classical
+status: completed
+  periods=3000 episodes=1 misses=0 achieved_hz=246.0830
+  error: rms_deg=0.163 max_deg=0.776  in_view rms_px=0.787 max_px=3.75
+  in_fov=1 losses=0 unrecovered=0 success_rate=1
+  events/period p95=280  sim_us p99=4.61e+03  rtt_us p99=3.33e+03  lateness_us p99=n/a
+  cmd_invalid=0 cmd_clamped=0 flags={'fault': 5, 'detect': 0, 'recover': 0}

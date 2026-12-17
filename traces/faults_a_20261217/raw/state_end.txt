@@ -1,0 +1,21 @@
+2026-12-17T11:05:58.978892064Z
+NEXT                          LEFT LAST                           PASSED UNIT                         ACTIVATES
+Thu 2026-12-17 13:00:00 CET  54min Thu 2026-12-17 12:00:04 CET  5min ago fake-hwclock-save.timer      fake-hwclock-save.service
+Thu 2026-12-17 21:44:44 CET     9h Sun 2026-12-13 23:10:12 CET 17min ago man-db.timer                 man-db.service
+Fri 2026-12-18 00:00:00 CET    11h Thu 2026-12-17 12:05:51 CET    7s ago dpkg-db-backup.timer         dpkg-db-backup.service
+Fri 2026-12-18 12:05:51 CET    23h Thu 2026-12-17 12:05:51 CET    7s ago systemd-tmpfiles-clean.timer systemd-tmpfiles-clean.service
+Sun 2026-12-20 03:10:55 CET 2 days Sun 2026-12-13 22:53:34 CET         - e2scrub_all.timer            e2scrub_all.service
+Mon 2026-12-21 00:03:42 CET 3 days Thu 2026-12-17 12:05:51 CET    7s ago fstrim.timer                 fstrim.service
+-                                - Thu 2026-12-17 12:05:51 CET    7s ago anacron.timer                anacron.service
+-                                - -                                   - apport-autoreport.timer      apport-autoreport.service
+-                                - -                                   - snapd.snap-repair.timer      snapd.snap-repair.service
+-                                - -                                   - ua-timer.timer               ua-timer.service
+
+5826 bash -c date -u +%FT%T.%NZ; systemctl list-timers --all --no-pager | head -12; pgrep -af "[j]n_sim" || echo no-jn_sim; systemctl is-active fake-hwclock-save.timer; ls -la /tmp/*.bundle /tmp/mathcheck* ; cd ~/jetson_neuro_pub && git rev-parse HEAD; cd ~/jetson_neuro && git rev-parse HEAD
+active
+-rw-r--r-- 1 <user> <user> 229656109 Dec 17 11:49 /tmp/jn_pub_feat_faults.bundle
+-rw-r--r-- 1 <user> <user>      1114 Dec 17 11:52 /tmp/jn_pub_ff.bundle
+-rw-rw-r-- 1 <user> <user>  46411270 Dec 17 12:05 /tmp/mathcheck_board.npz
+-rw-r--r-- 1 <user> <user>      3354 Dec 17 12:05 /tmp/mathcheck.py
+09dfd04ce246b93ff125c2aba6a58499d3e0ee5b
+0c397e1bb42f90ea295710ea4f225f4e218066c6

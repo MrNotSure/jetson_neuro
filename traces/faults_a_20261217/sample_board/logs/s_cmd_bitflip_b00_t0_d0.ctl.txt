@@ -1,0 +1,2 @@
+# 2026-12-17T10:55:49Z ssh -T -o BatchMode=yes jetson-usb cd ~/jetson_neuro_pub || exit 1; PYTHONPATH=src exec ~/venvs/jn/bin/python -u -m jn_sim ctl --controller classical --fault cmd_bitflip:k=1450,elem=0,bit=0 --once --listen 192.168.55.1:5555
+jn-sim ctl: classical listening on 192.168.55.1:5555

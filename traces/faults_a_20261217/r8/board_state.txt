@@ -1,0 +1,133 @@
+## T1_d0 (before the run)
+2026-12-17T11:16:49.794028736Z
+1190400
+729600
+cpu-thermal 48406
+gpu-thermal 48375
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 47468
+soc1-thermal 48093
+soc2-thermal 48031
+tj-thermal 48625
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## T2_d1 (before the run)
+2026-12-17T11:17:56.053957088Z
+1190400
+729600
+cpu-thermal 48093
+gpu-thermal 48062
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 47156
+soc1-thermal 47906
+soc2-thermal 47843
+tj-thermal 47968
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## T3_d0 (before the run)
+2026-12-17T11:19:02.193269024Z
+1190400
+729600
+cpu-thermal 47812
+gpu-thermal 47750
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 47000
+soc1-thermal 47781
+soc2-thermal 47656
+tj-thermal 47843
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## T4_d1 (before the run)
+2026-12-17T11:20:08.289367776Z
+1190400
+729600
+cpu-thermal 47812
+gpu-thermal 47875
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 46968
+soc1-thermal 47562
+soc2-thermal 47500
+tj-thermal 47812
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## T5_d0 (before the run)
+2026-12-17T11:21:14.448357376Z
+1267200
+729600
+cpu-thermal 47843
+gpu-thermal 47718
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 46812
+soc1-thermal 47437
+soc2-thermal 47406
+tj-thermal 47968
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## T6_d1 (before the run)
+2026-12-17T11:22:20.512618048Z
+1190400
+729600
+cpu-thermal 47718
+gpu-thermal 47468
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 46718
+soc1-thermal 47437
+soc2-thermal 47375
+tj-thermal 47562
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+
+## end (before the run)
+2026-12-17T11:23:26.599706912Z
+1190400
+729600
+cpu-thermal 47562
+gpu-thermal 47687
+cv0-thermal 
+cv1-thermal 
+cv2-thermal 
+soc0-thermal 46625
+soc1-thermal 47281
+soc2-thermal 47375
+tj-thermal 47687
+no-apt
+no-ctl
+cat: /sys/class/thermal/thermal_zone2/temp: No data available
+cat: /sys/class/thermal/thermal_zone3/temp: No data available
+cat: /sys/class/thermal/thermal_zone4/temp: No data available
+

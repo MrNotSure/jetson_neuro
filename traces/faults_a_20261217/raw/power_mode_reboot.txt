@@ -1,0 +1,12 @@
+Thu Dec 17 11:16:22 AM UTC 2026
+Result=success
+ActiveState=inactive
+policy0 max 1344000 schedutil cur 1267200
+policy4 max 1344000 schedutil cur 729600
+gpu nvhost_podgov max 918000000
+NV Power Mode: 25W
+1
+disabled
+multi-user.target
+no-apt
+cpu-thermal gpu-thermal cv0-thermal cv1-thermal cv2-thermal soc0-thermal soc1-thermal soc2-thermal tj-thermal 48687 48656 47593 48281 48312 48531

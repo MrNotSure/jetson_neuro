@@ -1,0 +1,19 @@
+# 2026-12-17T10:55:03Z ssh -T -o BatchMode=yes jetson-usb cd ~/jetson_neuro_pub || exit 1; PYTHONPATH=src exec ~/venvs/jn/bin/python -u -m jn_sim ctl --controller classical --fault cmd:k=1059,elem=0,bit=62 --once --listen 192.168.55.1:5555
+jn-sim ctl: classical listening on 192.168.55.1:5555
+jn-sim ctl: dropping connection (controller raised):
+Traceback (most recent call last):
+  File "/home/<user>/jetson_neuro_pub/src/jn_sim/ctl.py", line 173, in serve
+    _handle_connection(conn, factory, meta, handshake_timeout, idle_timeout)
+  File "/home/<user>/jetson_neuro_pub/src/jn_sim/ctl.py", line 124, in _handle_connection
+    pan, tilt, flags = _call_step(controller, msg)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/<user>/jetson_neuro_pub/src/jn_sim/ctl.py", line 83, in _call_step
+    result = controller.step(obs)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/<user>/jetson_neuro_pub/src/jn_sim/classical.py", line 586, in step
+    su, sv, front = azel_to_pixel(az, el, *model.pose_at(t_mid), *self._intr)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/<user>/jetson_neuro_pub/src/jn_sim/classical.py", line 92, in azel_to_pixel
+    cp, sp = math.cos(pan), math.sin(pan)
+             ^^^^^^^^^^^^^
+ValueError: math domain error

@@ -1,0 +1,58 @@
+run_id,kind,pass,W1,W3,first_diff,d_rms_deg,board_status,board_n,board_rms_deg,board_success,board_losses,board_unrecovered,board_invalid_gt_twin,board_clamped_gt_twin,mac_status,mac_n,mac_rms_deg,mac_success,mac_losses,mac_unrecovered,mac_invalid_gt_twin,mac_clamped_gt_twin,W2,board_k0,board_outcome_0.1,board_outcome_1.75,board_det_fired,board_det_latency,board_det_false,mac_k0,mac_outcome_0.1,mac_outcome_1.75,mac_det_fired,mac_det_latency,mac_det_false
+r_cmd_bitflip_p1e-02_step_s2_d0,rate,1,1,1,identical,0.0,completed,3000,3.508179666691199,1,0,0,0,1,completed,3000,3.508179666691199,1,0,0,0,1,,,,,,,,,,,,,
+r_cmd_p1e-03_random_s5_d1,rate,1,1,1,k=2574 cmd_pan,0.0012256940171649078,completed,3000,0.20322000167940182,1,0,0,0,0,completed,3000,0.20199430766223692,1,0,0,0,0,,,,,,,,,,,,,
+r_kf_P_p1e-02_step_s4_d1,rate,1,1,1,k=2854 cmd_tilt,-3.414463525341915e-05,completed,3000,2.6699090687787126,1,0,0,0,0,completed,3000,2.669943213413966,1,0,0,0,0,,,,,,,,,,,,,
+r_kf_x_p1e-02_sine_s0_d0,rate,1,1,1,k=1273 cmd_tilt,0.00046345339647646533,completed,3000,0.2792013807745475,1,0,0,0,0,completed,3000,0.278737927378071,1,0,0,0,0,,,,,,,,,,,,,
+r_meas_p1e-03_sine_s3_d1,rate,1,1,1,identical,0.0,completed,3000,0.2852389153579086,1,0,0,0,0,completed,3000,0.2852389153579086,1,0,0,0,0,,,,,,,,,,,,,
+r_pid_i_p1e-03_random_s1_d0,rate,1,1,1,k=1163 cmd_pan,9.650613641554173e-14,completed,3000,0.1626829988880207,1,0,0,0,0,completed,3000,0.1626829988879242,1,0,0,0,0,,,,,,,,,,,,,
+s_cmd_b00_t0_d0,single,1,1,,identical,0.0,completed,3000,0.17928843442821757,1,0,0,0,0,completed,3000,0.17928843442821757,1,0,0,0,0,1,662,masked,masked,0,,0,662,masked,masked,0,,0
+s_cmd_b11_t6_d0,single,1,1,,k=2263 cmd_tilt (at/after k0),-0.0007093431759851443,completed,3000,0.26694015023310586,1,0,0,0,0,completed,3000,0.267649493409091,1,0,0,0,0,1,735,degraded,masked,0,,0,735,degraded,masked,0,,0
+s_cmd_b11_t6_d1,single,1,1,,k=2263 cmd_tilt (at/after k0),-0.0007093431759851443,completed,3000,0.26694015023310586,1,0,0,0,0,completed,3000,0.267649493409091,1,0,0,0,0,1,735,degraded,masked,0,,0,735,degraded,masked,0,,0
+s_cmd_b52_t0_d1,single,1,1,,identical,0.0,completed,3000,0.1694513534973689,1,0,0,0,0,completed,3000,0.1694513534973689,1,0,0,0,0,1,1289,degraded,masked,0,,0,1289,degraded,masked,0,,0
+s_cmd_b62_t0_d0,single,1,1,,k=1061 cmd_tilt (at/after k0),0.0,aborted,1062,0.17519439998227,1,0,0,1,0,aborted,1062,0.17519439998227,1,0,0,1,0,1,1059,crash,crash,0,,0,1059,crash,crash,0,,0
+s_cmd_b62_t1_d0,single,1,1,,k=1216 cmd_pan (at/after k0),-1.1906693776667172,completed,3000,9.02087524090719,1,2,0,1,0,completed,3000,10.211544618573907,1,9,0,1,0,1,1214,lost_not_recovered,lost_not_recovered,0,,0,1214,lost_not_recovered,lost_not_recovered,0,,0
+s_cmd_b63_t0_d0,single,1,1,,k=2850 cmd_tilt (at/after k0),6.0341583396628096e-09,completed,3000,0.16525133565475167,1,0,0,0,0,completed,3000,0.16525132962059333,1,0,0,0,0,1,1425,degraded,masked,0,,0,1425,degraded,masked,0,,0
+s_cmd_b63_t0_d1,single,1,1,,k=2850 cmd_tilt (at/after k0),6.0341583396628096e-09,completed,3000,0.16525133565475167,1,0,0,0,0,completed,3000,0.16525132962059333,1,0,0,0,0,1,1425,degraded,masked,0,,0,1425,degraded,masked,0,,0
+s_cmd_bitflip_b00_t0_d0,single,1,1,,identical,0.0,completed,3000,0.18296313573300552,1,0,0,0,0,completed,3000,0.18296313573300552,1,0,0,0,0,1,1450,degraded,masked,0,,0,1450,degraded,masked,0,,0
+s_cmd_bitflip_b23_t0_d0,single,1,1,,identical,0.0,completed,3000,0.16561331591217063,1,0,0,0,0,completed,3000,0.16561331591217063,1,0,0,0,0,1,1564,degraded,masked,0,,0,1564,degraded,masked,0,,0
+s_cmd_bitflip_b31_t0_d0,single,1,1,,identical,0.0,completed,3000,0.19640251713993243,1,0,0,0,0,completed,3000,0.19640251713993243,1,0,0,0,0,1,737,degraded,masked,0,,0,737,degraded,masked,0,,0
+s_kf_P_b11_t8_d0,single,0,1,,k=2708 cmd_tilt (at/after k0),0.0017257154547743458,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.205797201954161,1,0,0,0,0,0,322,masked,masked,0,,0,322,degraded,masked,0,,0
+s_kf_P_b11_t8_d1,single,0,1,,k=2708 cmd_tilt (at/after k0),0.0017257154547743458,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.205797201954161,1,0,0,0,0,0,322,masked,masked,0,,0,322,degraded,masked,0,,0
+s_kf_P_b52_t0_d0,single,1,1,,identical,0.0,completed,3000,0.16914556427481145,1,0,0,0,0,completed,3000,0.16914556427481145,1,0,0,0,0,1,1903,degraded,masked,0,,0,1903,degraded,masked,0,,0
+s_kf_P_b52_t0_d1,single,1,1,,identical,0.0,completed,3000,0.16914556427481145,1,0,0,0,0,completed,3000,0.16914556427481145,1,0,0,0,0,1,1903,degraded,masked,0,,0,1903,degraded,masked,0,,0
+s_kf_P_b63_t0_d0,single,1,1,,identical,0.0,completed,3000,0.16299555853082506,1,0,0,0,0,completed,3000,0.16299555853082506,1,0,0,0,0,1,1592,degraded,masked,0,,0,1592,degraded,masked,0,,0
+s_kf_P_b63_t0_d1,single,1,1,,identical,0.0,completed,3000,0.16148283181942374,1,0,0,0,0,completed,3000,0.16148283181942374,1,0,0,0,0,1,1592,degraded,masked,1,0,0,1592,degraded,masked,1,0,0
+s_kf_x_b06_t2_d0,single,0,1,,k=2708 cmd_tilt (at/after k0),0.0017257154547743458,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.205797201954161,1,0,0,0,0,0,557,masked,masked,0,,0,557,degraded,masked,0,,0
+s_kf_x_b06_t2_d1,single,0,1,,k=2708 cmd_tilt (at/after k0),0.0017257154547743458,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.205797201954161,1,0,0,0,0,0,557,masked,masked,0,,0,557,degraded,masked,0,,0
+s_kf_x_b52_t0_d0,single,1,1,,k=2289 cmd_pan (at/after k0),-0.0014835741309662531,completed,3000,0.16333979363329418,1,0,0,0,0,completed,3000,0.16482336776426043,1,0,0,0,0,1,1599,degraded,masked,0,,0,1599,degraded,masked,0,,0
+s_kf_x_b52_t0_d1,single,1,1,,k=2289 cmd_pan (at/after k0),-0.0014835741309662531,completed,3000,0.16333979363329418,1,0,0,0,0,completed,3000,0.16482336776426043,1,0,0,0,0,1,1599,degraded,masked,0,,0,1599,degraded,masked,0,,0
+s_kf_x_b63_t0_d0,single,1,1,,identical,0.0,completed,3000,0.16912597281881553,1,0,0,0,0,completed,3000,0.16912597281881553,1,0,0,0,0,1,1548,degraded,masked,0,,0,1548,degraded,masked,0,,0
+s_kf_x_b63_t0_d1,single,1,1,,identical,0.0,completed,3000,0.16912597281881553,1,0,0,0,0,completed,3000,0.16912597281881553,1,0,0,0,0,1,1548,degraded,masked,0,,0,1548,degraded,masked,0,,0
+s_meas_b01_t3_d0,single,1,1,,k=461 cmd_tilt (before k0),0.0,completed,3000,0.1689412408538306,1,0,0,0,0,completed,3000,0.1689412408538306,1,0,0,0,0,1,922,degraded,masked,0,,0,922,degraded,masked,0,,0
+s_meas_b01_t3_d1,single,1,1,,k=461 cmd_tilt (before k0),0.0,completed,3000,0.1689412408538306,1,0,0,0,0,completed,3000,0.1689412408538306,1,0,0,0,0,1,922,degraded,masked,0,,0,922,degraded,masked,0,,0
+s_meas_b52_t0_d0,single,1,1,,identical,0.0,completed,3000,0.20941896838576202,1,0,0,0,0,completed,3000,0.20941896838576202,1,0,0,0,0,1,767,degraded,recovered,0,,0,767,degraded,recovered,0,,0
+s_meas_b52_t0_d1,single,1,1,,identical,0.0,completed,3000,0.17033858087196516,1,0,0,0,0,completed,3000,0.17033858087196516,1,0,0,0,0,1,767,degraded,masked,1,0,0,767,degraded,masked,1,0,0
+s_meas_b63_t0_d0,single,1,1,,k=1989 cmd_pan (at/after k0),-3.47499806707674e-14,completed,3000,0.43963249942486987,1,0,0,0,0,completed,3000,0.4396324994249046,1,0,0,0,0,1,1374,degraded,recovered,0,,0,1374,degraded,recovered,0,,0
+s_meas_b63_t0_d1,single,1,1,,identical,0.0,completed,3000,0.16398394235683036,1,0,0,0,0,completed,3000,0.16398394235683036,1,0,0,0,0,1,1374,degraded,masked,1,0,0,1374,degraded,masked,1,0,0
+s_pid_i_b04_t6_d0,single,1,1,,identical,0.0,completed,3000,0.19945831336727798,1,0,0,0,0,completed,3000,0.19945831336727798,1,0,0,0,0,1,393,degraded,masked,0,,0,393,degraded,masked,0,,0
+s_pid_i_b04_t6_d1,single,1,1,,identical,0.0,completed,3000,0.19945831336727798,1,0,0,0,0,completed,3000,0.19945831336727798,1,0,0,0,0,1,393,degraded,masked,0,,0,393,degraded,masked,0,,0
+s_pid_i_b52_t0_d0,single,1,1,,identical,0.0,completed,3000,0.167929730520111,1,0,0,0,0,completed,3000,0.167929730520111,1,0,0,0,0,1,1913,degraded,masked,0,,0,1913,degraded,masked,0,,0
+s_pid_i_b52_t0_d1,single,1,1,,identical,0.0,completed,3000,0.167929730520111,1,0,0,0,0,completed,3000,0.167929730520111,1,0,0,0,0,1,1913,degraded,masked,0,,0,1913,degraded,masked,0,,0
+s_pid_i_b63_t0_d0,single,1,1,,k=1565 cmd_tilt (at/after k0),1.0984657627943761e-11,completed,3000,0.16411339977058154,1,0,0,0,0,completed,3000,0.16411339975959688,1,0,0,0,0,1,772,degraded,masked,0,,0,772,degraded,masked,0,,0
+s_pid_i_b63_t0_d1,single,1,1,,k=1565 cmd_tilt (at/after k0),1.0984657627943761e-11,completed,3000,0.16411339977058154,1,0,0,0,0,completed,3000,0.16411339975959688,1,0,0,0,0,1,772,degraded,masked,0,,0,772,degraded,masked,0,,0
+t_random_s1_d0,twin,1,1,1,identical,0.0,completed,3000,0.16522566122318336,1,0,0,0,0,completed,3000,0.16522566122318336,1,0,0,0,0,,,,,,,,,,,,,
+t_random_s5_d1,twin,1,1,1,identical,0.0,completed,3000,0.19511274258349434,1,0,0,0,0,completed,3000,0.19511274258349434,1,0,0,0,0,,,,,,,,,,,,,
+t_random_s6_d0,twin,1,1,1,k=461 cmd_tilt,-5.916400702687952e-11,completed,3000,0.16897625849907538,1,0,0,0,0,completed,3000,0.1689762585582394,1,0,0,0,0,,,,,,,,,,,,,
+t_random_s6_d1,twin,1,1,1,k=461 cmd_tilt,-5.916400702687952e-11,completed,3000,0.16897625849907538,1,0,0,0,0,completed,3000,0.1689762585582394,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s0_d0,twin,1,1,1,identical,0.0,completed,3000,0.17928843442821757,1,0,0,0,0,completed,3000,0.17928843442821757,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s1_d0,twin,1,1,1,identical,0.0,completed,3000,0.16331134744507134,1,0,0,0,0,completed,3000,0.16331134744507134,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s3_d0,twin,1,1,1,k=2992 cmd_pan,0.0,completed,3000,0.26838539860037947,1,0,0,0,0,completed,3000,0.26838539860037947,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s3_d1,twin,1,1,1,k=2992 cmd_pan,0.0,completed,3000,0.26838539860037947,1,0,0,0,0,completed,3000,0.26838539860037947,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s4_d0,twin,1,1,1,identical,0.0,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.20752291740893536,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s4_d1,twin,1,1,1,identical,0.0,completed,3000,0.20752291740893536,1,0,0,0,0,completed,3000,0.20752291740893536,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s5_d0,twin,1,1,1,k=1991 cmd_tilt,7.021466741363724e-12,completed,3000,0.19744787098651104,1,0,0,0,0,completed,3000,0.19744787097948957,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s5_d1,twin,1,1,1,k=1991 cmd_tilt,7.021466741363724e-12,completed,3000,0.19744787098651104,1,0,0,0,0,completed,3000,0.19744787097948957,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s6_d0,twin,1,1,1,identical,0.0,completed,3000,0.16391624263006388,1,0,0,0,0,completed,3000,0.16391624263006388,1,0,0,0,0,,,,,,,,,,,,,
+t_sine_s6_d1,twin,1,1,1,identical,0.0,completed,3000,0.16391624263006388,1,0,0,0,0,completed,3000,0.16391624263006388,1,0,0,0,0,,,,,,,,,,,,,
+t_step_s2_d0,twin,1,1,1,identical,0.0,completed,3000,3.376694123583308,1,0,0,0,0,completed,3000,3.376694123583308,1,0,0,0,0,,,,,,,,,,,,,
+t_step_s4_d1,twin,1,1,1,identical,0.0,completed,3000,2.6429794486510807,1,0,0,0,0,completed,3000,2.6429794486510807,1,0,0,0,0,,,,,,,,,,,,,

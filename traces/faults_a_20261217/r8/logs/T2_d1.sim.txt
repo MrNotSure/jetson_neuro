@@ -1,0 +1,8 @@
+# 2026-12-17T11:18:57Z ./.venv/bin/jn-sim run --scenario track-sine-v1 --controller tcp://127.0.0.1:5556 --mode realtime --duration 60.0 --out runs/faults_a_20261217/r8/sim/T2_d1
+run directory: runs/faults_a_20261217/r8/sim/T2_d1/20261217T111756Z_sine_classical
+status: completed
+  periods=6000 episodes=1 misses=6 achieved_hz=99.9907
+  error: rms_deg=0.176 max_deg=0.517  in_view rms_px=0.853 max_px=2.5
+  in_fov=1 losses=0 unrecovered=0 success_rate=1
+  events/period p95=249  sim_us p99=2.26e+03  rtt_us p99=2.78e+03  lateness_us p99=30.3
+  cmd_invalid=0 cmd_clamped=0 flags={'fault': 0, 'detect': 0, 'recover': 0}

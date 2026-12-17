@@ -16,6 +16,7 @@ not only summary numbers. Each session folder has its own `README.md`.
 | `t5_20261102/` | controller A's timing on the Jetson |
 | `t6_20261102/` | first energy session for controller A, with 10 Hz loggers running |
 | `t6b_20261102/` | the pre-registered confirmation: the headline energy result |
+| `faults_a_20261217/` | controller A under faults: the Mac campaigns' tables, the Jetson confirmation sample and the detector's time on the board |
 
 ## Conventions
 

@@ -1,0 +1,8 @@
+# 2026-12-17T11:00:07Z ./.venv/bin/jn-sim run --scenario track-step-v1 --seed 2 --mode lockstep --controller tcp://127.0.0.1:5556 --out runs/jetson_sample_20261217/r_cmd_bitflip_p1e-02_step_s2_d0
+run directory: runs/jetson_sample_20261217/r_cmd_bitflip_p1e-02_step_s2_d0/20261217T105955Z_step_classical
+status: completed
+  periods=3000 episodes=1 misses=0 achieved_hz=259.6070
+  error: rms_deg=3.51 max_deg=17  in_view rms_px=17.2 max_px=84.5
+  in_fov=1 losses=0 unrecovered=0 success_rate=1
+  events/period p95=615  sim_us p99=5.48e+03  rtt_us p99=3e+03  lateness_us p99=n/a
+  cmd_invalid=0 cmd_clamped=4 flags={'fault': 38, 'detect': 0, 'recover': 0}

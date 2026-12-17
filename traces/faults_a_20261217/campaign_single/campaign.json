@@ -1,0 +1,54 @@
+{
+ "settings": {
+  "campaign": "single",
+  "trials": 10,
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "rates": [
+   0.0001,
+   0.001,
+   0.01
+  ],
+  "sites": [
+   "meas",
+   "kf_x",
+   "kf_P",
+   "pid_i",
+   "cmd",
+   "cmd_bitflip"
+  ],
+  "bits": null,
+  "detects": [
+   0,
+   1
+  ],
+  "window": [
+   200,
+   2000
+  ],
+  "band_deg": 0.1,
+  "hold": 50,
+  "duration": null,
+  "sets": [],
+  "campaign_seed": 20261120,
+  "checks": true
+ },
+ "start_utc": "20261123T082438Z",
+ "git_sha": "d28ff3f0ad82e4ca3da9b21f76d6d6b9b7a65695",
+ "git_dirty": false,
+ "python": "3.12.15",
+ "numpy": "2.5.4",
+ "controller": "classical",
+ "jobs": 6,
+ "runs": 6760
+}

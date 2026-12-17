@@ -1,0 +1,45 @@
+# fault study T6 board session, 17 Dec 2026 (UTC). Run by the planner from the Mac; one line per command, sudo calls marked ROOT.
+2026-12-17T10:48:47Z	mac	ping, ifconfig, ioreg: board on USB (NVIDIA Linux for Tegra), 192.168.55.100 on en12
+2026-12-17T10:48:47Z	board	read-only state: date, uptime, default target, radio, checkout, python/numpy, list-timers, pgrep apt -> raw/state_start.txt (board clock 2026-12-13T22:10Z, 3.5 days behind; up 10 min)
+2026-12-17T10:49Z	board	git log in ~/jetson_neuro: the pre-split private checkout (0c397e1, main, the private pre-release repo), which shares no history with the public repo, so no fast-forward; left untouched
+2026-12-17T10:49Z	mac	git commit 0d3ee31 (driver --board-dir); git bundle create /private/tmp/jn_pub_feat_faults.bundle feat/faults (230 MB, full history); rsync to jetson-usb:/tmp/
+2026-12-17T10:49Z	board	git clone -b feat/faults /tmp/jn_pub_feat_faults.bundle ~/jetson_neuro_pub -> 0d3ee31, clean
+2026-12-17T10:49:45Z	board	ROOT sudo systemctl stop anacron.timer man-db.timer fstrim.timer e2scrub_all.timer dpkg-db-backup.timer systemd-tmpfiles-clean.timer
+2026-12-17T10:49:45Z	board	ssh jetson-usb 'date -u +%s.%N' x5 (clocksync.py)
+2026-12-17T10:49:51Z	board	ROOT sudo date -u -s '+304698.081 seconds' (relative step from clocksync.py: board - mac = -304698.081 s, rtt 70.9 ms)
+2026-12-17T10:49:55Z	board	ssh jetson-usb 'date -u +%s.%N' x5 (clocksync.py)
+2026-12-17T10:50:11Z	board	read-only power-mode check (systemctl show nvpmodel, cpufreq, devfreq) -> raw/power_mode.txt
+2026-12-17T10:50:20Z	board	ROOT sudo nvpmodel -q --verbose -> raw/nvpmodel_verbose.txt
+2026-12-17T10:50:20Z	board	journalctl -b -u nvpmodel (read-only) -> raw/nvpmodel_journal.txt
+2026-12-17T10:50:27Z	board	power mode NOT applied (nvpmodel Result=exit-code, "Reboot required ... bad input", max 1728000, GPU performance 1020 MHz, TPC/FBP masks 0/0): reported, not changed (the brief: no power-mode changes without the user); R7 needs no quiet board (R7.4), so R7 runs now
+2026-12-17T10:50:27Z	mac	caffeinate -ims .venv/bin/python scripts/jetson_sample.py --board-dir ~/jetson_neuro_pub sample runs/faults_20261123T082438Z_single/jetson_sample.txt runs/jetson_sample_20261217   (57 runs; ctl on the board: jn-sim ctl --controller classical [--param detect=1] [--fault SPEC] --once --listen 192.168.55.1:5555)
+2026-12-17T10:50:40Z	mac	first R7 attempt: jn-sim run could not connect to 192.168.55.1:5555 ("No route to host", EHOSTUNREACH) while ssh and nc reach the board: the venv's Python lacks macOS Local Network permission (SETUP_NOTES §4.2). Stopped after run 1; one leftover controller on the board stopped with pkill -TERM (no sudo). Attempt folder moved aside, not used
+2026-12-17T10:52Z	mac	git commit 09dfd04 (driver --tunnel); incremental bundle 0d3ee31..feat/faults; board ~/jetson_neuro_pub fast-forwarded to 09dfd04, clean
+2026-12-17T10:52Z	mac	ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5556:192.168.55.1:5555 jetson-usb   (tunnel over the USB link; the controller still binds 192.168.55.1 only)
+2026-12-17T10:52:33Z	mac	caffeinate -ims .venv/bin/python scripts/jetson_sample.py --board-dir ~/jetson_neuro_pub --tunnel 5556 sample runs/faults_20261123T082438Z_single/jetson_sample.txt runs/jetson_sample_20261217
+2026-12-17T11:04:42Z	mac	R7 sample finished: 57 of 57 runs (56 completed, 1 aborted = the cmd bit-62 crash run, as on the Mac)
+2026-12-17T11:04:42Z	mac	.venv/bin/python scripts/fault_campaign.py compare runs/jetson_sample_20261217 runs/faults_20261123T082438Z_single/jetson_sample_mac -v -> raw/r7_compare.txt
+2026-12-17T11:04:54Z	board	R7 diagnosis (read-only, no sudo): scp scripts/mathcheck.py to /tmp; ~/venvs/jn/bin/python /tmp/mathcheck.py /tmp/mathcheck_board.npz; copied back to raw/
+2026-12-17T11:05:21Z	board	mathcheck.py rerun with power-of-two input scalings (the first inputs differed between the machines: numpy uniform(lo, hi) rounds differently); same procedure
+2026-12-17T11:05:50Z	mac	R7 FAILED R7.2 (27 of 57 differ, incl. 6 clean twins): per R7.3 stopped; R8 not run (R7.3, and the power mode is not applied). Tunnel stopped
+2026-12-17T11:05:50Z	board	ROOT sudo systemctl start anacron.timer man-db.timer fstrim.timer e2scrub_all.timer dpkg-db-backup.timer systemd-tmpfiles-clean.timer
+2026-12-17T11:05:59Z	board	read-only end state: list-timers, pgrep jn_sim, date -> raw/state_end.txt
+2026-12-17T11:06:08Z	mac	kill the tunnel ssh (pid 63531), which outlived its terminal
+2026-12-17T11:15:06Z	mac	the user: accept a weaker R7; try the warm reboot for the power mode (setup.md §5); try the Local Network permission
+2026-12-17T11:15:06Z	board	ROOT sudo systemctl reboot   (approved by the user; fix for nvpmodel not applied, setup.md §5)
+2026-12-17T11:16:03Z	mac	board back on ssh after the reboot; Python connect to 192.168.55.1:22 still EHOSTUNREACH (no Local Network permission)
+2026-12-17T11:16:08Z	board	ROOT sudo systemctl stop anacron.timer man-db.timer fstrim.timer e2scrub_all.timer dpkg-db-backup.timer systemd-tmpfiles-clean.timer
+2026-12-17T11:16:11Z	board	ssh jetson-usb 'date -u +%s.%N' x5 (clocksync.py)
+2026-12-17T11:16:17Z	board	ROOT sudo date -u -s '+31.728 seconds' (clocksync.py: board - mac = -31.728 s, rtt 91.5 ms; warm reboot)
+2026-12-17T11:16:21Z	board	ssh jetson-usb 'date -u +%s.%N' x5 (clocksync.py)
+2026-12-17T11:16:22Z	board	read-only power-mode check after the reboot -> raw/power_mode_reboot.txt
+2026-12-17T11:16:26Z	board	ROOT sudo nvpmodel -q --verbose -> raw/nvpmodel_verbose_reboot.txt
+2026-12-17T11:16:46Z	mac	power mode applied after the reboot (Result=success, max 1344000 both policies, GPU nvhost_podgov 918 MHz, TPC/FBP 240/2); radio disabled; no apt. Local Network: Python still EHOSTUNREACH, no macOS prompt appeared, so R8 also uses the tunnel (ctl_us is timed on the board, t_rx to t_tx)
+2026-12-17T11:16:46Z	mac	ssh -N -L 127.0.0.1:5556:192.168.55.1:5555 jetson-usb (tunnel)
+2026-12-17T11:16:46Z	mac	caffeinate -ims .venv/bin/python scripts/jetson_sample.py --board-dir ~/jetson_neuro_pub --tunnel 5556 timing runs/faults_a_20261217/r8 --rounds 3   (6 x 60 s realtime track-sine-v1, detect 0,1,0,1,0,1; ctl: taskset -c 2 python -m jn_sim ctl --controller classical --param detect=D --once --listen 192.168.55.1:5555; read-only snapshot before each run)
+2026-12-17T11:24:51Z	mac	R8 done: 6 runs completed; .venv/bin/python runs/faults_a_20261217/scripts/r8_analyze.py runs/faults_a_20261217/r8 -> r8/r8_result.txt, .json
+2026-12-17T11:31:25Z	mac	tunnel stopped
+2026-12-17T11:31:25Z	board	ROOT sudo systemctl start anacron.timer man-db.timer fstrim.timer e2scrub_all.timer dpkg-db-backup.timer systemd-tmpfiles-clean.timer
+2026-12-17T11:31:27Z	board	read-only end state -> raw/state_end2.txt
+2026-12-17T11:31:34Z	mac	board session over (no controller left; six timers started; fake-hwclock-save active). Mac: r7_weak.py runs/jetson_sample_20261217 runs/faults_20261123T082438Z_single/jetson_sample_mac raw/r7_weak
+2026-12-17T11:40Z	mac	traces/faults_a_20261217/ assembled from runs/ (periods.csv gzip -9; mathcheck_*.npz left out, 46 MB each, regenerable with scripts/mathcheck.py)

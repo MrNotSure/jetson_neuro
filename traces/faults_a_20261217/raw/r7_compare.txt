@@ -1,0 +1,85 @@
+same  track-random-v1 seed 1 detect 0 fault null
+DIFFERENT ('track-random-v1', 1, '{"bit": 62, "elem": 0, "k": 1214, "mode": "single", "site": "cmd", "spec": "cmd:k=1214,elem=0,bit=62"}', 0): first difference at row 1216 (k=1216), column cmd_pan: -1.2499301433563232 / 0.7261899709701538
+diff  track-random-v1 seed 1 detect 0 fault {"bit": 62, "elem": 0, "k": 1214, "mode": "single", "site": "cmd", "spec": "cmd:k=1214,elem=0,bit=62"}
+DIFFERENT ('track-random-v1', 1, '{"mode": "rate", "p": 0.001, "site": "pid_i", "spec": "pid_i:p=0.001"}', 0): first difference at row 1163 (k=1163), column cmd_pan: -0.000289060000795871 / -0.0002890600298997015
+diff  track-random-v1 seed 1 detect 0 fault {"mode": "rate", "p": 0.001, "site": "pid_i", "spec": "pid_i:p=0.001"}
+same  track-random-v1 seed 5 detect 1 fault null
+DIFFERENT ('track-random-v1', 5, '{"mode": "rate", "p": 0.001, "site": "cmd", "spec": "cmd:p=0.001"}', 1): first difference at row 2574 (k=2574), column cmd_pan: -0.044510483741760254 / -0.044510480016469955
+diff  track-random-v1 seed 5 detect 1 fault {"mode": "rate", "p": 0.001, "site": "cmd", "spec": "cmd:p=0.001"}
+DIFFERENT ('track-random-v1', 6, 'null', 0): first difference at row 461 (k=461), column cmd_tilt: 2.308990509902742e-08 / 2.3089915757168455e-08
+diff  track-random-v1 seed 6 detect 0 fault null
+DIFFERENT ('track-random-v1', 6, 'null', 1): first difference at row 461 (k=461), column cmd_tilt: 2.308990509902742e-08 / 2.3089915757168455e-08
+diff  track-random-v1 seed 6 detect 1 fault null
+DIFFERENT ('track-random-v1', 6, '{"bit": 1, "elem": 0, "k": 922, "mode": "single", "site": "meas", "spec": "meas:k=922,elem=0,bit=1"}', 0): first difference at row 461 (k=461), column cmd_tilt: 2.308990509902742e-08 / 2.3089915757168455e-08
+diff  track-random-v1 seed 6 detect 0 fault {"bit": 1, "elem": 0, "k": 922, "mode": "single", "site": "meas", "spec": "meas:k=922,elem=0,bit=1"}
+DIFFERENT ('track-random-v1', 6, '{"bit": 1, "elem": 0, "k": 922, "mode": "single", "site": "meas", "spec": "meas:k=922,elem=0,bit=1"}', 1): first difference at row 461 (k=461), column cmd_tilt: 2.308990509902742e-08 / 2.3089915757168455e-08
+diff  track-random-v1 seed 6 detect 1 fault {"bit": 1, "elem": 0, "k": 922, "mode": "single", "site": "meas", "spec": "meas:k=922,elem=0,bit=1"}
+same  track-sine-v1 seed 0 detect 0 fault null
+same  track-sine-v1 seed 0 detect 0 fault {"bit": 0, "elem": 0, "k": 1450, "mode": "single", "site": "cmd_bitflip", "spec": "cmd_bitflip:k=1450,elem=0,bit=0"}
+same  track-sine-v1 seed 0 detect 0 fault {"bit": 0, "elem": 0, "k": 662, "mode": "single", "site": "cmd", "spec": "cmd:k=662,elem=0,bit=0"}
+same  track-sine-v1 seed 0 detect 0 fault {"bit": 31, "elem": 1, "k": 737, "mode": "single", "site": "cmd_bitflip", "spec": "cmd_bitflip:k=737,elem=1,bit=31"}
+DIFFERENT ('track-sine-v1', 0, '{"mode": "rate", "p": 0.01, "site": "kf_x", "spec": "kf_x:p=0.01"}', 0): first difference at row 1273 (k=1273), column cmd_tilt: 0.007768356241285801 / 0.007768355775624514
+diff  track-sine-v1 seed 0 detect 0 fault {"mode": "rate", "p": 0.01, "site": "kf_x", "spec": "kf_x:p=0.01"}
+same  track-sine-v1 seed 1 detect 0 fault null
+DIFFERENT ('track-sine-v1', 1, '{"bit": 62, "elem": 0, "k": 1059, "mode": "single", "site": "cmd", "spec": "cmd:k=1059,elem=0,bit=62"}', 0): first difference at row 1061 (k=1061), column cmd_tilt: -0.08949612826108932 / -0.15016816556453705
+diff  track-sine-v1 seed 1 detect 0 fault {"bit": 62, "elem": 0, "k": 1059, "mode": "single", "site": "cmd", "spec": "cmd:k=1059,elem=0,bit=62"}
+DIFFERENT ('track-sine-v1', 3, 'null', 0): first difference at row 2992 (k=2992), column cmd_pan: 4.613657893060008e-06 / 4.613657438312657e-06
+diff  track-sine-v1 seed 3 detect 0 fault null
+DIFFERENT ('track-sine-v1', 3, 'null', 1): first difference at row 2992 (k=2992), column cmd_pan: 4.613657893060008e-06 / 4.613657438312657e-06
+diff  track-sine-v1 seed 3 detect 1 fault null
+DIFFERENT ('track-sine-v1', 3, '{"bit": 11, "elem": 0, "k": 735, "mode": "single", "site": "cmd", "spec": "cmd:k=735,elem=0,bit=11"}', 0): first difference at row 2263 (k=2263), column cmd_tilt: -0.04253162443637848 / -0.04253162071108818
+diff  track-sine-v1 seed 3 detect 0 fault {"bit": 11, "elem": 0, "k": 735, "mode": "single", "site": "cmd", "spec": "cmd:k=735,elem=0,bit=11"}
+DIFFERENT ('track-sine-v1', 3, '{"bit": 11, "elem": 0, "k": 735, "mode": "single", "site": "cmd", "spec": "cmd:k=735,elem=0,bit=11"}', 1): first difference at row 2263 (k=2263), column cmd_tilt: -0.04253162443637848 / -0.04253162071108818
+diff  track-sine-v1 seed 3 detect 1 fault {"bit": 11, "elem": 0, "k": 735, "mode": "single", "site": "cmd", "spec": "cmd:k=735,elem=0,bit=11"}
+same  track-sine-v1 seed 3 detect 1 fault {"mode": "rate", "p": 0.001, "site": "meas", "spec": "meas:p=0.001"}
+same  track-sine-v1 seed 4 detect 0 fault null
+same  track-sine-v1 seed 4 detect 1 fault null
+DIFFERENT ('track-sine-v1', 4, '{"bit": 11, "elem": 5, "k": 322, "mode": "single", "site": "kf_P", "spec": "kf_P:k=322,elem=5,bit=11"}', 0): first difference at row 2708 (k=2708), column cmd_tilt: 8.839295333018526e-05 / 8.839296060614288e-05
+diff  track-sine-v1 seed 4 detect 0 fault {"bit": 11, "elem": 5, "k": 322, "mode": "single", "site": "kf_P", "spec": "kf_P:k=322,elem=5,bit=11"}
+DIFFERENT ('track-sine-v1', 4, '{"bit": 11, "elem": 5, "k": 322, "mode": "single", "site": "kf_P", "spec": "kf_P:k=322,elem=5,bit=11"}', 1): first difference at row 2708 (k=2708), column cmd_tilt: 8.839295333018526e-05 / 8.839296060614288e-05
+diff  track-sine-v1 seed 4 detect 1 fault {"bit": 11, "elem": 5, "k": 322, "mode": "single", "site": "kf_P", "spec": "kf_P:k=322,elem=5,bit=11"}
+DIFFERENT ('track-sine-v1', 4, '{"bit": 6, "elem": 3, "k": 557, "mode": "single", "site": "kf_x", "spec": "kf_x:k=557,elem=3,bit=6"}', 0): first difference at row 2708 (k=2708), column cmd_tilt: 8.839295333018526e-05 / 8.839296060614288e-05
+diff  track-sine-v1 seed 4 detect 0 fault {"bit": 6, "elem": 3, "k": 557, "mode": "single", "site": "kf_x", "spec": "kf_x:k=557,elem=3,bit=6"}
+DIFFERENT ('track-sine-v1', 4, '{"bit": 6, "elem": 3, "k": 557, "mode": "single", "site": "kf_x", "spec": "kf_x:k=557,elem=3,bit=6"}', 1): first difference at row 2708 (k=2708), column cmd_tilt: 8.839295333018526e-05 / 8.839296060614288e-05
+diff  track-sine-v1 seed 4 detect 1 fault {"bit": 6, "elem": 3, "k": 557, "mode": "single", "site": "kf_x", "spec": "kf_x:k=557,elem=3,bit=6"}
+DIFFERENT ('track-sine-v1', 5, 'null', 0): first difference at row 1991 (k=1991), column cmd_tilt: -0.0050018853507936 / -0.005001885816454887
+diff  track-sine-v1 seed 5 detect 0 fault null
+DIFFERENT ('track-sine-v1', 5, 'null', 1): first difference at row 1991 (k=1991), column cmd_tilt: -0.0050018853507936 / -0.005001885816454887
+diff  track-sine-v1 seed 5 detect 1 fault null
+same  track-sine-v1 seed 5 detect 0 fault {"bit": 4, "elem": 1, "k": 393, "mode": "single", "site": "pid_i", "spec": "pid_i:k=393,elem=1,bit=4"}
+same  track-sine-v1 seed 5 detect 1 fault {"bit": 4, "elem": 1, "k": 393, "mode": "single", "site": "pid_i", "spec": "pid_i:k=393,elem=1,bit=4"}
+same  track-sine-v1 seed 6 detect 0 fault null
+same  track-sine-v1 seed 6 detect 1 fault null
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 23, "elem": 1, "k": 1564, "mode": "single", "site": "cmd_bitflip", "spec": "cmd_bitflip:k=1564,elem=1,bit=23"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 52, "elem": 0, "k": 1289, "mode": "single", "site": "cmd", "spec": "cmd:k=1289,elem=0,bit=52"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 52, "elem": 0, "k": 1599, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1599,elem=0,bit=52"}', 0): first difference at row 2289 (k=2289), column cmd_pan: -0.2555083632469177 / -0.2555083930492401
+diff  track-sine-v1 seed 6 detect 0 fault {"bit": 52, "elem": 0, "k": 1599, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1599,elem=0,bit=52"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 52, "elem": 0, "k": 1599, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1599,elem=0,bit=52"}', 1): first difference at row 2289 (k=2289), column cmd_pan: -0.2555083632469177 / -0.2555083930492401
+diff  track-sine-v1 seed 6 detect 1 fault {"bit": 52, "elem": 0, "k": 1599, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1599,elem=0,bit=52"}
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 52, "elem": 0, "k": 1913, "mode": "single", "site": "pid_i", "spec": "pid_i:k=1913,elem=0,bit=52"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 52, "elem": 0, "k": 1913, "mode": "single", "site": "pid_i", "spec": "pid_i:k=1913,elem=0,bit=52"}
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 52, "elem": 2, "k": 1903, "mode": "single", "site": "kf_P", "spec": "kf_P:k=1903,elem=2,bit=52"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 52, "elem": 2, "k": 1903, "mode": "single", "site": "kf_P", "spec": "kf_P:k=1903,elem=2,bit=52"}
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 52, "elem": 2, "k": 767, "mode": "single", "site": "meas", "spec": "meas:k=767,elem=2,bit=52"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 52, "elem": 2, "k": 767, "mode": "single", "site": "meas", "spec": "meas:k=767,elem=2,bit=52"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 63, "elem": 0, "k": 1374, "mode": "single", "site": "meas", "spec": "meas:k=1374,elem=0,bit=63"}', 0): first difference at row 1989 (k=1989), column cmd_pan: -4.056416582898237e-05 / -4.056416219100356e-05
+diff  track-sine-v1 seed 6 detect 0 fault {"bit": 63, "elem": 0, "k": 1374, "mode": "single", "site": "meas", "spec": "meas:k=1374,elem=0,bit=63"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 63, "elem": 0, "k": 1374, "mode": "single", "site": "meas", "spec": "meas:k=1374,elem=0,bit=63"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 63, "elem": 1, "k": 1425, "mode": "single", "site": "cmd", "spec": "cmd:k=1425,elem=1,bit=63"}', 0): first difference at row 2850 (k=2850), column cmd_tilt: 0.00036359557998366654 / 0.0003635955508798361
+diff  track-sine-v1 seed 6 detect 0 fault {"bit": 63, "elem": 1, "k": 1425, "mode": "single", "site": "cmd", "spec": "cmd:k=1425,elem=1,bit=63"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 63, "elem": 1, "k": 1425, "mode": "single", "site": "cmd", "spec": "cmd:k=1425,elem=1,bit=63"}', 1): first difference at row 2850 (k=2850), column cmd_tilt: 0.00036359557998366654 / 0.0003635955508798361
+diff  track-sine-v1 seed 6 detect 1 fault {"bit": 63, "elem": 1, "k": 1425, "mode": "single", "site": "cmd", "spec": "cmd:k=1425,elem=1,bit=63"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 63, "elem": 1, "k": 772, "mode": "single", "site": "pid_i", "spec": "pid_i:k=772,elem=1,bit=63"}', 0): first difference at row 1565 (k=1565), column cmd_tilt: -0.0108952596783638 / -0.010895258747041225
+diff  track-sine-v1 seed 6 detect 0 fault {"bit": 63, "elem": 1, "k": 772, "mode": "single", "site": "pid_i", "spec": "pid_i:k=772,elem=1,bit=63"}
+DIFFERENT ('track-sine-v1', 6, '{"bit": 63, "elem": 1, "k": 772, "mode": "single", "site": "pid_i", "spec": "pid_i:k=772,elem=1,bit=63"}', 1): first difference at row 1565 (k=1565), column cmd_tilt: -0.0108952596783638 / -0.010895258747041225
+diff  track-sine-v1 seed 6 detect 1 fault {"bit": 63, "elem": 1, "k": 772, "mode": "single", "site": "pid_i", "spec": "pid_i:k=772,elem=1,bit=63"}
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 63, "elem": 3, "k": 1548, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1548,elem=3,bit=63"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 63, "elem": 3, "k": 1548, "mode": "single", "site": "kf_x", "spec": "kf_x:k=1548,elem=3,bit=63"}
+same  track-sine-v1 seed 6 detect 0 fault {"bit": 63, "elem": 3, "k": 1592, "mode": "single", "site": "kf_P", "spec": "kf_P:k=1592,elem=3,bit=63"}
+same  track-sine-v1 seed 6 detect 1 fault {"bit": 63, "elem": 3, "k": 1592, "mode": "single", "site": "kf_P", "spec": "kf_P:k=1592,elem=3,bit=63"}
+same  track-step-v1 seed 2 detect 0 fault null
+same  track-step-v1 seed 2 detect 0 fault {"mode": "rate", "p": 0.01, "site": "cmd_bitflip", "spec": "cmd_bitflip:p=0.01"}
+same  track-step-v1 seed 4 detect 1 fault null
+DIFFERENT ('track-step-v1', 4, '{"mode": "rate", "p": 0.01, "site": "kf_P", "spec": "kf_P:p=0.01"}', 1): first difference at row 2854 (k=2854), column cmd_tilt: -0.04557483270764351 / -0.04557482898235321
+diff  track-step-v1 seed 4 detect 1 fault {"mode": "rate", "p": 0.01, "site": "kf_P", "spec": "kf_P:p=0.01"}
+30 identical, 27 different, 0 unmatched (every non-timing column of periods.csv; timing columns: ctl_rx_ns, ctl_tx_ns, ctl_us, link_us, rtt_us, send_lateness_us, sim_us)

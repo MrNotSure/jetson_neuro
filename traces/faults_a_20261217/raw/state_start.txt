@@ -1,0 +1,27 @@
+2026-12-13T22:10:30.137038752Z
+2026-12-13 22:59:50
+ 23:10:30 up 10 min,  1 user,  load average: 0.03, 0.13, 0.14
+405
+multi-user.target
+disabled
+0c397e1bb42f90ea295710ea4f225f4e218066c6
+main
+3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+2.5.4
+aarch64
+Python 3.12.3
+NEXT                            LEFT LAST                         PASSED UNIT                         ACTIVATES
+Sun 2026-12-13 23:14:50 CET 4min 20s -                                 - systemd-tmpfiles-clean.timer systemd-tmpfiles-clean.service
+Sun 2026-12-13 23:34:29 CET    23min -                                 - anacron.timer                anacron.service
+Mon 2026-12-14 00:00:00 CET    49min Sun 2026-12-13 22:53:34 CET       - dpkg-db-backup.timer         dpkg-db-backup.service
+Mon 2026-12-14 00:00:00 CET    49min -                                 - fake-hwclock-save.timer      fake-hwclock-save.service
+Mon 2026-12-14 00:51:35 CET 1h 41min Sun 2026-12-13 22:53:34 CET       - fstrim.timer                 fstrim.service
+Mon 2026-12-14 11:40:44 CET      12h Sun 2026-12-13 23:10:12 CET 17s ago man-db.timer                 man-db.service
+Sun 2026-12-20 03:10:26 CET   6 days Sun 2026-12-13 22:53:34 CET       - e2scrub_all.timer            e2scrub_all.service
+-                                  - -                                 - apport-autoreport.timer      apport-autoreport.service
+-                                  - -                                 - snapd.snap-repair.timer      snapd.snap-repair.service
+-                                  - -                                 - ua-timer.timer               ua-timer.service
+
+10 timers listed.
+no-apt
+3477 bash -c date -u +%FT%T.%NZ; uptime -s; uptime; cat /proc/cmdline | wc -c; systemctl get-default; nmcli radio wifi; cd ~/jetson_neuro && git rev-parse HEAD && git branch --show-current && git status --short | head; ~/venvs/jn/bin/python -c "import sys, numpy, platform; print(sys.version); print(numpy.__version__); print(platform.machine())"; python3 --version; systemctl list-timers --all --no-pager | head -30; pgrep -x "apt|apt-get|apt-helper|dpkg" || echo no-apt; pgrep -af "jn_sim" || echo no-jn_sim

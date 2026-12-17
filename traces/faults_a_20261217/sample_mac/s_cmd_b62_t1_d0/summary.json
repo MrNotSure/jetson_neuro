@@ -1,0 +1,96 @@
+{
+  "status": "completed",
+  "reason": null,
+  "scenario_exact": false,
+  "achieved_hz": 242.75223830271796,
+  "episodes": [
+    {
+      "episode": 0,
+      "periods": 3000,
+      "error": {
+        "rms_deg": 10.211544618573907,
+        "max_deg": 34.84324934093089,
+        "rms_px_in_view": 49.87024597745491,
+        "max_px_in_view": 159.68209812962803,
+        "rms_deg_in_view": 9.889637569257166,
+        "max_deg_in_view": 29.95068125250251
+      },
+      "mission": {
+        "in_fov_fraction": 0.9931058255773871,
+        "target_losses": 9,
+        "reacquire_mean_s": 0.022222222222221946,
+        "reacquire_max_s": 0.03999999999999915,
+        "unrecovered_losses": 0,
+        "longest_out_of_view_s": 0.03999999999999915,
+        "success": true
+      },
+      "events": {
+        "mean": 704.5473333333333,
+        "p95": 1266.0499999999997,
+        "max": 1389.0
+      }
+    }
+  ],
+  "overall": {
+    "periods": 3000,
+    "episodes": 1,
+    "error": {
+      "rms_deg": 10.211544618573907,
+      "max_deg": 34.84324934093089,
+      "rms_px_in_view": 49.87024597745491,
+      "max_px_in_view": 159.68209812962803,
+      "rms_deg_in_view": 9.889637569257166,
+      "max_deg_in_view": 29.95068125250251
+    },
+    "mission": {
+      "in_fov_fraction": 0.9931058255773871,
+      "target_losses": 9,
+      "reacquire_mean_s": 0.022222222222221946,
+      "reacquire_max_s": 0.03999999999999915,
+      "unrecovered_losses": 0,
+      "longest_out_of_view_s": 0.03999999999999915,
+      "success": true
+    },
+    "events_per_period": {
+      "mean": 704.5473333333333,
+      "p95": 1266.0499999999997,
+      "max": 1389.0
+    },
+    "timing": {
+      "sim_us": {
+        "mean": 3922.7053333333333,
+        "p99": 10147.109999999997,
+        "max": 33840.0
+      },
+      "ctl_us": {
+        "mean": 121.46301433333312,
+        "p99": 336.8879099999997,
+        "max": 3660.166
+      },
+      "rtt_us": {
+        "mean": 135.65015766666681,
+        "p99": 386.75365999999497,
+        "max": 3736.5
+      },
+      "link_us": {
+        "mean": 14.187143333333328,
+        "p99": 39.12848999999992,
+        "max": 856.375
+      },
+      "send_lateness_us": {
+        "mean": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "misses": 0,
+    "cmd_invalid": 1,
+    "cmd_clamped": 0,
+    "ctl_flags": {
+      "fault": 1,
+      "detect": 0,
+      "recover": 0
+    },
+    "success_rate": 1.0
+  }
+}

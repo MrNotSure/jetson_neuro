@@ -1,0 +1,84 @@
+{
+ "twin_rerun": {
+  "pass": true,
+  "detail": "identical"
+ },
+ "null_cmd_bitflip_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_cmd_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_cmd_d1": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_kf_P_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_kf_P_d1": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_kf_x_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_kf_x_d1": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_meas_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_meas_d1": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_pid_i_d0": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "null_pid_i_d1": {
+  "pass": true,
+  "detail": "identical",
+  "flag_rows": [
+   1100
+  ]
+ },
+ "pass": true
+}
