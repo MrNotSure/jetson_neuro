@@ -99,7 +99,7 @@ class Controller:
             inner = " ".join(shlex.quote(a) for a in ctl_args)
             pin_s = "taskset -c 2 " if pin else ""
             # `exec` so the ssh session's process is the controller itself.
-            remote = (f"cd {BOARD_DIR} || exit 1; PYTHONPATH=src exec {pin_s}"
+            remote = (f"cd {args.board_dir} || exit 1; PYTHONPATH=src exec {pin_s}"
                       f"{BOARD_PY} -u -m jn_sim ctl {inner}")
             cmd = ["ssh", "-T", "-o", "BatchMode=yes", self.alias, remote]
             env = None
@@ -258,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--local", action="store_true",
                     help=f"run the controller on this machine ({LOCAL_LISTEN}), to test the driver")
     ap.add_argument("--board", default=BOARD_ALIAS, help="ssh alias of the board (USB link)")
+    ap.add_argument("--board-dir", default=BOARD_DIR,
+                    help=f"the checkout on the board, run with PYTHONPATH=src (default {BOARD_DIR})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sample", help="R7: the fixed sample list, in lockstep")
     p.add_argument("list", help="jetson_sample.txt")
