@@ -60,7 +60,7 @@ SNAPSHOT = ("date -u +%FT%T.%NZ; "
             "for z in /sys/class/thermal/thermal_zone*; do "
             "echo \"$(cat $z/type) $(cat $z/temp)\"; done; "
             "pgrep -x 'apt|apt-get|apt-helper|dpkg' || echo no-apt; "
-            "pgrep -af 'jn_sim ctl' || echo no-ctl")
+            "pgrep -af '[j]n_sim ctl' || echo no-ctl")
 
 
 def utc() -> str:
@@ -132,7 +132,7 @@ class Controller:
             if not self.local:
                 # The remote process may outlive its ssh session: stop it there.
                 subprocess.run(["ssh", "-o", "BatchMode=yes", self.alias,
-                                "pkill -TERM -f 'jn_sim ctl' || true"], check=False)
+                                "pkill -TERM -f '[j]n_sim ctl' || true"], check=False)
             try:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
@@ -183,6 +183,15 @@ def listen_addr(args) -> str:
     return LOCAL_LISTEN if args.local else BOARD_LISTEN
 
 
+def sim_endpoint(args) -> str:
+    """Where the simulator connects: the controller's address, or the local end
+    of an ssh tunnel to it (``--tunnel PORT``). macOS refuses local-network
+    connections from an app without the Local Network permission (EHOSTUNREACH)
+    while ssh, a system binary, is allowed; a tunnel over the same USB link
+    avoids that without changing the controller's side."""
+    return f"tcp://127.0.0.1:{args.tunnel}" if args.tunnel else f"tcp://{listen_addr(args)}"
+
+
 def cmd_sample(args) -> int:
     rows = read_list(Path(args.list))
     if args.only:
@@ -204,7 +213,7 @@ def cmd_sample(args) -> int:
             ctl_args += ["--fault", r["fault"]]
         ctl_args += ["--once", "--listen", listen]
         sim_args = ["--scenario", r["scenario"], "--seed", str(r["seed"]), "--mode", "lockstep",
-                    "--controller", f"tcp://{listen}", "--out", str(rdir)]
+                    "--controller", sim_endpoint(args), "--out", str(rdir)]
         res = run_one(args, r["run_id"], ctl_args, sim_args, logs)
         res = {"run_id": r["run_id"], "scenario": r["scenario"], "seed": r["seed"],
                "detect": r["detect"], "fault": r["fault"] or "-", "outcome_mac": r["outcome"],
@@ -240,7 +249,7 @@ def cmd_timing(args) -> int:
         snapshot(args, out / "board_state.txt", label)
         ctl_args = ["--controller", "classical", "--param", f"detect={det}", "--once",
                     "--listen", listen]
-        sim_args = ["--scenario", "track-sine-v1", "--controller", f"tcp://{listen}",
+        sim_args = ["--scenario", "track-sine-v1", "--controller", sim_endpoint(args),
                     "--mode", "realtime", "--duration", str(args.duration),
                     "--out", str(out / "sim" / label)]
         res = run_one(args, label, ctl_args, sim_args, logs, pin=not args.local)
@@ -260,6 +269,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--board", default=BOARD_ALIAS, help="ssh alias of the board (USB link)")
     ap.add_argument("--board-dir", default=BOARD_DIR,
                     help=f"the checkout on the board, run with PYTHONPATH=src (default {BOARD_DIR})")
+    ap.add_argument("--tunnel", type=int, metavar="PORT",
+                    help="the simulator connects to 127.0.0.1:PORT, the local end of "
+                    "`ssh -N -L 127.0.0.1:PORT:192.168.55.1:5555 jetson-usb` (started separately)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sample", help="R7: the fixed sample list, in lockstep")
     p.add_argument("list", help="jetson_sample.txt")
