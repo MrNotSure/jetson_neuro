@@ -758,8 +758,9 @@ observed in the same loop whose energy is measured.
 
 ## 7. Status and plan
 
-*Status on 2 Nov 2026. The §1 claim is the goal; it is earned for controller A
-at one clock point, without faults.*
+*Status on 17 Dec 2026. The §1 claim is the goal; it is earned for controller A
+at one clock point, including its fault clause, with the detector's energy
+estimated rather than measured.*
 
 ### Done
 
@@ -783,8 +784,53 @@ at one clock point, without faults.*
   - 0.47 ms per decision on the Jetson;
   - E_dyn(A) +207 µJ [+195, +219], E_tot(A) 63.63 mJ per decision;
   - written up in the README with the raw traces and the stated limits.
+- **Step 3, controller A under faults: done** on 17 Dec 2026
+  (`docs/spec_faults.md`, `docs/faults_a.md`, `traces/faults_a_20261217/`):
+  - the harness, A's five sites plus the wire command, and a detector with
+    recovery;
+  - two Mac campaigns: 6,720 single flips and 990 rate runs. Only A's own
+    command is lethal, through its servo model, and the detector removes
+    every loss and crash with no false alarm on clean runs;
+  - the detector costs +23.5 µs per decision on the Jetson. E_det ≈ 10 µJ
+    is an estimate; the measurement is optional T8;
+  - **the Jetson sample isn't bit-identical.** glibc and the Mac's libm
+    differ in the last bit of `sin`, `cos` and `atan2`. 30 of 57 runs are
+    identical, and all 57 agree at the 1.75° band under the weaker criterion
+    the user accepted (spec R7.5). At 0.1°, 4 near-masked flips change
+    class.
 
-**What step 3 needs from A, and what's ready:**
+**What B–D need from the harness** (`src/jn_sim/faults.py`, `docs/faults_a.md` §2):
+- **Declaring sites.** A controller declares a module-level dict of
+  `faults.Site(name, elements, width, kind)`, as A's `FAULT_SITES` in
+  `classical.py`. The kind is state or per-decision; the width is the
+  value's real representation (64 or 32 bits, later 16).
+  - The controller holds a `faults.Injector` per site and calls it where the
+    value is produced, or before anything reads it (R1.3).
+  - A new family adds a branch to `testctl.make_controller(name, params,
+    fault)` that routes its own sites to it.
+  - `cmd_bitflip` wraps any controller unchanged.
+  - Results are reported by bit class, so they compare across widths.
+- **No behaviour change by default:** with `fault=None` the controller must
+  stay bit-identical to its measured code (A's R3.4 check, against a
+  `git archive` of the measured commit).
+- **Campaigns:** `scripts/fault_campaign.py` is written for A: it imports
+  A's `FAULT_SITES` and names A's sites. Making it take the controller as a
+  parameter is the first task of B's fault work. B's sites (activations,
+  weights) are larger arrays, so "every bit position × trials" needs
+  sampling over elements.
+- **The R7-style board check, adjusted to what happened with A.** Expect the
+  Mac and the board to differ in the last bit wherever transcendental
+  functions run, and GPU kernels (B, C) add their own rounding. So:
+  - plan the check as R7.5's weaker criterion from the start: per-machine
+    twins, the same classes at the floor band, the same detection and
+    mission metrics;
+  - or run B's and C's campaigns on the board itself, since their compute is
+    on the GPU there anyway.
+  - The driver `scripts/jetson_sample.py` takes any sample list. On this
+    Mac it needs the ssh tunnel (`--tunnel`) until the venv's Python has the
+    Local Network permission.
+
+**What step 3 needed from A, and how it went:**
 - **Fault sites:** A keeps its filter state and covariance, PID integrator,
   cluster measurement and last command in named arrays (spec R1.5), so the
   fault wrapper can reach them without restructuring. The fault wrapper and
@@ -854,6 +900,8 @@ session with the meter. The README's status table says which parts exist.
      more sites; a Gaussian detector.
 
    When the box is up, stop and move on to B.
+   *Done 17 Dec 2026 (Done, above). The sample wasn't bit-identical; the
+   weaker criterion of `spec_faults.md` R7.5 was accepted instead.*
 4. **B** — train on the Mac, TensorRT on the Jetson. Its spec includes its
    fault sites from the start (activations, weights), using the harness.
 5. **Clock points, for A and B together** (§3): the three locked points, with

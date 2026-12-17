@@ -249,6 +249,23 @@ it.
   board.
 - **R7.4** The board needs only the USB link and the code (by git bundle,
   `docs/setup.md` §2): no meter, no Pico, no quiet-board protocol.
+- **R7.5** *Added 17 Dec 2026, after R7.3 fired.* R7.2 failed: 27 of 57 runs
+  differ, through last-bit differences between the board's glibc and the
+  Mac's libm in `sin`, `cos`, `atan` and `atan2` (`docs/faults_a.md` §12.2).
+  The user decided to accept a weaker R7 instead of running the campaigns on
+  the board. Each sampled run is classified against its own machine's twin,
+  with the campaign's code, and passes if:
+  - **W1:** it completes, or crashes, as on the Mac, with the same number of
+    periods;
+  - **W2:** for a single fault, it has the same k₀, the same detection (fired,
+    latency, false alarms) and the same outcome class, at b = 0.1° and at
+    b = 1.75°;
+  - **W3:** for a rate run or twin, it has the same success, unrecovered
+    losses, crash and invalid or clamped commands, and |Δ`rms_deg`| ≤ 0.01°.
+
+  Result: W1, W3 and W2 at 1.75° hold for every run. W2 at 0.1° fails for 4
+  of 35 single faults, all near-masked flips at the decorrelation floor
+  (`docs/faults_a.md` §12.3).
 
 ### R8 Detector cost on the Jetson
 
@@ -302,7 +319,8 @@ This spec is done when:
 
 1. T1–T5 meet their **Done when** on the Mac: the test suite passes, R3.4 and
    R4.4 hold, and the campaigns have run.
-2. T6 passes R7.2 on the Jetson and records R8.
+2. T6 passes R7.2 on the Jetson and records R8. *17 Dec 2026: R7.2 failed;
+   R7.3 was reported and decided (R7.5). R8 is recorded.*
 3. T7 has put the results in `docs/faults_a.md` and the README, with the data
    under `traces/`.
 
@@ -431,7 +449,8 @@ campaign in `scripts/fault_campaign.py`, tests in `tests/test_faults.py`.
 
 ## 6. Risks and unknowns
 
-- **Mac and Jetson may not agree bit for bit.** numpy can take different SIMD
+- **Mac and Jetson may not agree bit for bit.** *Happened (R7.5); the source
+  was the C maths library, not numpy's sums.* numpy can take different SIMD
   paths on the two CPUs and differ in the last bit of a sum. In closed-loop
   lockstep, one last-bit difference can change a gate decision and grow. R7
   catches it; the fallback is running the campaigns on the board overnight

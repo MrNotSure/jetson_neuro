@@ -9,10 +9,10 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 > [!NOTE]
-> **Status, November 2026.** 🟢 The simulator, the measurement rig and the
-> classical controller (A) are built and measured. ⚪ The network-based
-> controllers (B–D), the clock-frequency sweep and the fault study are planned.
-> Full roadmap in [§5](#5-status-and-roadmap).
+> **Status, December 2026.** 🟢 The simulator, the measurement rig and the
+> classical controller (A) are built and measured, and A has been through the
+> fault study. ⚪ The network-based controllers (B–D) and the clock-frequency
+> sweep are planned. Full roadmap in [§6](#6-status-and-roadmap).
 
 ## Abstract
 
@@ -50,6 +50,14 @@ the answer by a factor of 14.
 5. **Measurement hygiene decides the precision.** Two 10 Hz loggers running
    during the blocks more than tripled the round-to-round spread; a
    pre-registered rerun without them gave ±5.9 %.
+6. **Under bit flips, A's command is the weak point, and a cheap detector
+   covers it.**
+   - Of A's five fault sites, only its own command lost the target: every
+     flip of the command's exponent MSB did, through A's servo model.
+   - Invariant checks remove every loss and crash in both campaigns, with no
+     false alarm on clean runs.
+   - On the Jetson they cost 23.5 µs per decision, about 10 µJ as an
+     estimate.
 
 ## 1. Motivation
 
@@ -194,7 +202,92 @@ A's step is over about 2 ms after the edge.
   (`traces/t6_20261102/`). Without the loggers the round-to-round spread fell
   from 67 to 19 µJ, as the pre-registered confirmation required.
 
-## 5. Status and roadmap
+## 5. Results: controller A under faults
+
+Software bit flips in A's values while it runs: one flip per episode at every
+bit position (6,720 runs), or a flip rate per decision (990 runs). Each run is
+paired with a clean twin that has the same seed, in lockstep on the Mac, so
+any difference is caused by the fault.
+
+- **Sites:**
+  - the cluster measurement `meas`;
+  - the Kalman state `kf_x` and its covariance `kf_P`;
+  - the PID integrator `pid_i`;
+  - A's command `cmd`;
+  - the float32 command on the wire, `cmd_bitflip`.
+- **Detector:** invariant checks on A's state, measurement and command, which
+  re-initialise the filter and hold the last good command (off by default).
+- **Design and full results:** `docs/spec_faults.md`, `docs/faults_a.md`.
+- **Data:** `traces/faults_a_20261217/`.
+
+**Outcome of a single bit flip** (per cent of 640 runs per site; 320 for
+`cmd_bitflip`). Outcomes are classed against the twin at a band of 1.75°, the
+smallest band that separates a fault's effect from the drift between two
+healthy runs (`docs/faults_a.md` §4):
+
+| Site | masked | recovered | lost or crash | lost or crash, detector on | masked at 0.1° |
+|---|---|---|---|---|---|
+| `meas` | 79.5 | 19.8 | 0 | 0 | 9.1 |
+| `kf_x` | 98.0 | 2.0 | 0 | 0 | 22.3 |
+| `kf_P` | 100.0 | 0 | 0 | 0 | 29.4 |
+| `pid_i` | 100.0 | 0 | 0 | 0 | 16.2 |
+| `cmd` | 96.6 | 1.9 | **1.6** | **0** | 22.3 |
+| `cmd_bitflip` | 91.9 | 8.1 | 0 | – | 0.6 |
+
+The remaining 0.6 % of `meas` runs are degraded.
+
+![Outcome by bit position at b = 1.75°](docs/img/faults_bits_b1p75.png)
+
+**Figure 4.** Outcome by bit position at b = 1.75°, 10 runs per site and bit,
+detector off (left) and on (right); the dashed lines bound the exponent. Only
+exponent and sign bits, and for `meas` the top mantissa bits, leave the band.
+The red and black column is `cmd` bit 62, the exponent MSB: 9 of its 10 flips
+lost the target for good and 1 crashed the controller. With the detector on,
+no bit of any site loses the target.
+
+- **Only A's own command is lethal,** through state the study didn't flip.
+  - A feeds a flipped command of about 10³⁰⁷ to its model of the servo. The
+    model overflows and is never reset.
+  - The same bit flipped on the wire (`cmd_bitflip`) is clamped by the
+    simulator and harmless.
+  - At 10⁻² flips per decision, `cmd` fails 5 of 30 episodes (12 extra
+    losses, 1 crash). No other site fails an episode at any rate.
+- **Filter, covariance and integrator absorb their flips.** Small filter
+  errors decay at the filter's gain, and large ones are replaced by
+  re-acquisition within 0.5 s. A's anti-windup clip bounds a flipped
+  integrator.
+- **Perception moves the camera most** (`meas`: up to 27°), but A
+  re-acquires within 0.5 s and never loses the target.
+- **Detector coverage:** 88.6 % of the flips that leave 1.75° are detected
+  (147 of 166).
+  - That includes all 10 lethal `cmd` flips, caught by the output check.
+  - It misses most `kf_x` flips, which stay within the checks' bounds and
+    recover anyway.
+  - With it on, no single flip and no rate run loses the target or crashes.
+- **False alarms:** none in 93 clean runs with the detector on (40 for the
+  no-false-alarm check, 50 campaign twins, 3 on the board). Among faulted runs, 1 in 3,200 fired
+  with no fault pending, during the transient of an earlier flip.
+- **Detector time on the Jetson** (`traces/faults_a_20261217/r8/`):
+  - six interleaved 60 s realtime runs: `ctl_us` p50 466.8 µs off,
+    490.4 µs on, **+23.5 µs (+5.0 %)**; p99 542 against 566 µs;
+  - tracking unchanged, 0.18° RMS.
+  - **E_det ≈ 23.5 µs × 440 mW ≈ 10 µJ per decision, an estimate,** from A's
+    compute power above the no-op controller. It isn't measured, and it
+    would be about 5 % of E_dyn(A).
+- **Mac against Jetson.** 57 sampled runs were repeated with the controller
+  on the board.
+  - 30 are identical bit for bit. The rest diverge through last-bit
+    differences between the two platforms' maths libraries (`sin`, `cos`,
+    `atan2`), clean runs included.
+  - All 57 agree in completion, detection, mission metrics and outcome class
+    at 1.75°. At 0.1°, 4 near-masked flips change class.
+  - So the Mac campaigns stand for the board at the 1.75° band, not bit for
+    bit.
+
+Tracking under faults is emulated in the simulator; the detector's time is
+measured on the board. The two are reported side by side, not combined.
+
+## 6. Status and roadmap
 
 🟢 done · 🟡 partly done · ⚪ planned
 
@@ -207,15 +300,16 @@ A's step is over about 2 ms after the edge.
 | 🟢 | **Controller A**: tracking, Jetson timing, energy per decision | `docs/ctl_a.md` |
 | 🟡 | On-board INA3221 cross-check: works for totals, too coarse per decision | `docs/exploration.md` §4 |
 | 🟡 | Measurement tooling: works, but as per-session scripts with this rig's settings | `traces/<session>/scripts/` |
-| 🟡 | Simulator on Linux: manual install steps, untested | §7 |
+| 🟢 | **Fault study for A**: bit-flip harness, two campaigns, a detector with recovery, its time on the Jetson; board sample agrees at the 1.75° band, not bit for bit | `docs/faults_a.md`, `traces/faults_a_20261217/` |
+| 🟡 | Simulator on Linux: manual install steps, untested | §8 |
 | ⚪ | Open-loop replay, so every controller gets identical input | `docs/spec_ctl_a.md` T9 |
-| ⚪ | **Next:** fault study for A: bit flips in controller state, a detector, and what detecting them costs | `docs/spec_faults.md` |
+| ⚪ | The detector's energy measured with the meter (estimated so far) | `docs/spec_faults.md` T8 |
+| ⚪ | **Next:** controller B: CNN on event representations, TensorRT, with its fault sites | `docs/exploration.md` §5 |
 | ⚪ | Clock points: energy across locked CPU and GPU frequencies, for A and B together | `docs/exploration.md` §3 |
-| ⚪ | Controller B: CNN on event representations, TensorRT | `docs/exploration.md` §5 |
 | ⚪ | Controllers C and D: one spiking network, time-stepped on the GPU and event-driven on the CPU | `docs/exploration.md` §5 |
 | ⚪ | Harder scenes: textured background, distractors | `docs/spec_sim.md` §1 |
 
-## 6. Limitations
+## 7. Limitations
 
 - One scene stage (a single bright disc on a uniform background), one
   trajectory for energy (`track-sine-v1`), one clock point (default DVFS; the
@@ -230,8 +324,15 @@ A's step is over about 2 ms after the edge.
   accuracy; it wasn't checked against a reference load.
 - `VDD_IN`, the module's on-board sensor, can't resolve differences of this
   size.
+- **Faults.**
+  - Emulated single bit flips in five named arrays of a Python controller.
+    The servo model, where the damage persists, isn't a site.
+  - The campaigns ran on the Mac. The board reproduces a 57-run sample at
+    the 1.75° band, but not bit for bit, and not the class of every
+    near-masked flip at 0.1°.
+  - The detector's energy is an estimate from its time.
 
-## 7. Reproducing
+## 8. Reproducing
 
 **The simulator** (Python 3.12, numpy; matplotlib for the live viewer; no
 hardware needed):
@@ -280,13 +381,16 @@ docs/
   sim.md              simulator operator's guide
   spec_ctl_a.md       controller A spec: requirements, energy protocol, tasks
   ctl_a.md            controller A: running, tuning, tracking, timing, energy
-  spec_faults.md      fault-injection harness and controller A under faults (in progress)
+  spec_faults.md      fault-injection harness and controller A under faults: requirements, tasks
+  faults_a.md         controller A under faults: campaigns, detector, the Jetson sample and timing
   stage1_wiring.md    wiring of the INA228 and Pico power meter
   setup.md            board and session configuration used for the measurements
   img/                figures referenced from the docs
 scripts/
   setup_sim_env.sh    builds the simulator venv on macOS
   eval_controllers.py tracking evaluation over scenarios × seeds
+  fault_campaign.py   fault campaigns, outcome analysis, report and comparison
+  jetson_sample.py    runs sampled campaign runs and timing runs with the controller on the Jetson
 scenarios/            named, versioned run configurations (track-*-v1)
 src/jn_sim/           simulator, controllers, wire protocol, CLI (`jn-sim`)
 tests/                pytest suite; run with MPLBACKEND=Agg
@@ -316,7 +420,10 @@ Board configuration and the per-session checklist: `docs/setup.md`. Wiring:
 - **Code.** Developed in a private repository, whose commit SHAs the traces
   cite. Controller A's final evaluation and the board sessions T5–T6b ran this
   repo's `src/` (tree `8a190b7…`, check with `git rev-parse HEAD:src`);
-  earlier sessions ran the same code without controller A.
+  earlier sessions ran the same code without controller A. The fault study
+  ran `src/` tree `0fec8ae…` (A plus its fault sites and detector; with no
+  fault and the detector off, A computes exactly as the measured code,
+  `docs/faults_a.md` §3).
 - **Not published:** the private rig notebook (`SETUP_NOTES.md`, summarised in
   `docs/setup.md`), the project plan, the session briefs and one code review.
   In reports, `runs/<session>/` means `traces/<session>/`. Redactions are

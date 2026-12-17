@@ -3,14 +3,16 @@
 Software bit flips in controller A's values, run in lockstep on the Mac, each
 faulted run against its clean twin. The requirements (R1–R9) and tasks
 (T1–T10) are in `docs/spec_faults.md`; "A R…" refers to `docs/spec_ctl_a.md`
-and "sim R…" to `docs/spec_sim.md`. This file covers T1–T5: the harness, A's
-fault sites, A's detector, the campaign script, and both campaigns. The
-Jetson sample (R7), the detector's time on the board (R8) and the writeup in
-the README (T7) are still to come.
+and "sim R…" to `docs/spec_sim.md`. This file covers T1–T6: the harness, A's
+fault sites, A's detector, the campaign script and both campaigns (§1–§11),
+and the board session with the Jetson sample (R7) and the detector's time on
+the board (R8) in §12. The data are in `traces/faults_a_20261217/`.
 
-All results are from code `d28ff3f` (`git_dirty` false), Python 3.12.15,
-numpy 2.5.4, on the Mac (arm64), 23 Nov 2026. The tracking results under
-faults are emulated. No energy is measured here.
+The campaign results are from code `d28ff3f` (`git_dirty` false), Python
+3.12.15, numpy 2.5.4, on the Mac (arm64), 23 Nov 2026. The board session ran
+code `09dfd04` on 17 Dec 2026, with the same `src/` tree (§12.1). The
+tracking results under faults are emulated. No energy is measured here: the
+detector's energy in §12.4 is an estimate from its time.
 
 ## 1. Summary
 
@@ -40,6 +42,21 @@ faults are emulated. No energy is measured here.
     "recovered".
   - Both bands are reported, and the campaign data allow reclassification at
     any band (§4).
+- **On the Jetson the sample isn't bit-identical, but it gives the same
+  results at 1.75°** (§12).
+  - 30 of the 57 sampled runs are identical in every non-timing column.
+    The other 27, including 6 clean twins, differ from some period on, by
+    one float32 ulp of a command at first.
+  - The cause is the C maths library. glibc on the board and the Mac's libm
+    round `sin`, `cos`, `atan` and `atan2` differently in the last bit for
+    1–6 % of inputs.
+  - Under the weaker criterion decided for this case, all 57 runs agree in
+    completion, k₀, detection and mission metrics, and in their outcome
+    class at 1.75°. At 0.1°, 4 single-fault runs on one seed flip between
+    masked and degraded.
+- **The detector costs 23.5 µs per decision on the board** (+5.0 % of A's
+  median step), so about **10 µJ per decision as an estimate**, not a
+  measurement (§12.4).
 
 ## 2. What was built
 
@@ -647,8 +664,8 @@ it (R4.1). The detector's output check stops it from being poisoned. T10's
 
 ## 11. The R7 Jetson sample
 
-`runs/faults_20261123T082438Z_single/jetson_sample.txt` (not committed):
-57 runs. They cover every site, every bit class and both detector settings
+`runs/faults_20261123T082438Z_single/jetson_sample.txt`, published as
+`traces/faults_a_20261217/campaign_single/jetson_sample.txt`: 57 runs. They cover every site, every bit class and both detector settings
 (33), every outcome class that occurred (2 more), 6 rate runs, and their 16
 twins.
 
@@ -720,7 +737,192 @@ The twins are `t_random_s1_d0`, `t_random_s5_d1`, `t_random_s6_d0`,
 `t_sine_s5_d1`, `t_sine_s6_d0`, `t_sine_s6_d1`, `t_step_s2_d0` and
 `t_step_s4_d1`. The scenarios are the `-v1` ones.
 
-## 12. Limits
+## 12. On the Jetson (T6: R7, R8)
+
+One board session, 17 Dec 2026, 10:48–11:31 UTC. Data, scripts and
+`commands.log` (every command, including each `sudo`):
+`traces/faults_a_20261217/`. In this section, `raw/…` and the scripts
+`r7_weak.py`, `r8_analyze.py` and `mathcheck.py` are in that folder.
+`scripts/jetson_sample.py` and `scripts/fault_campaign.py` are in the
+repository's `scripts/`, with copies in the trace folder.
+
+### 12.1 Code, versions and board
+
+| | Mac (simulator; R7 reference) | Jetson (controller) |
+|---|---|---|
+| Code | `09dfd04`, `git_dirty` false | `09dfd04`, `git_dirty` false (in all 57 + 6 `meta.json`) |
+| Python, numpy | 3.12.15, 2.5.4 | 3.12.3, 2.5.4 |
+| OS, C library | macOS 27.3, arm64, Apple libm | L4T R39.2.1, kernel 6.8.12-tegra, aarch64, glibc 2.39 |
+
+- **Code since `d28ff3f`.** `src/` is the same tree in both
+  (`git rev-parse d28ff3f:src HEAD:src`, both `0fec8ae`).
+  - `923409c` changed `scripts/fault_campaign.py`: the second band's rule,
+    plot colours, and `compare` skipping folders of interrupted attempts. It
+    added this file and the plots.
+  - `619a019`, `0d3ee31` and `09dfd04` added the board driver,
+    `scripts/jetson_sample.py`.
+  - None of these touch a campaign run (`execute`) or `campaign.csv`, so the
+    Mac results of §3–§11 stand.
+  - The Mac reference runs (§11) were rerun on 23 Nov with `d28ff3f` plus
+    uncommitted report changes (`git_dirty` true in their `meta.json`). Every
+    one reproduced its campaign row.
+- **The board's checkout.** The board's own checkout predates the public
+  repository and shares no history with it, so it couldn't be fast-forwarded.
+  `feat/faults` went over as a git bundle into a fresh clone. The old
+  checkout is untouched.
+- **Board state** (`docs/setup.md` §4, §5, §7).
+  - Timers stopped and the clock stepped from the Mac: the board was
+    3.5 days behind after a power-off. Radio off, `multi-user.target`.
+  - **The power mode wasn't applied at first.** nvpmodel had failed at boot
+    with "Reboot required … bad input". CPU max was 1728 MHz, the GPU
+    governor `performance` at 1020 MHz, and the TPC/FBP masks 0/0: the case
+    of setup.md §5.
+  - R7 ran in that state, since it needs no quiet board (R7.4).
+  - Before R8, a warm reboot (setup.md §5's fix, approved by the user)
+    applied 25 W mode: `Result=success`, 1344 MHz on both clusters,
+    `nvhost_podgov` at 918 MHz, masks 240/2. Timers and clock were redone,
+    and tj was 48–49 °C.
+- **Link.** The Mac refused TCP connections from the venv's Python to the
+  board with `EHOSTUNREACH`, while `ssh` and `nc` reached it. That is macOS's
+  Local Network permission (SETUP_NOTES §4.2, mapped in `docs/setup.md` §8).
+  No permission prompt appeared when the venv's Python tried to connect.
+  - Both parts therefore ran through an ssh tunnel over the same USB link:
+    the simulator on `127.0.0.1:5556`, the controller still bound to
+    `192.168.55.1:5555` only.
+  - In lockstep the path doesn't matter. In realtime it adds about 1 ms of
+    link time (§12.4); `ctl_us` is timed on the board.
+
+### 12.2 R7, the sample: not bit-identical
+
+`scripts/jetson_sample.py sample` ran the 57 runs of §11 one at a time, each
+with its own `jn-sim ctl … --fault SPEC --once` on the board.
+`fault_campaign.py compare` against the Mac reference runs:
+**30 identical, 27 different, 0 unmatched. R7.2 fails.**
+
+- **The first differing run** in list order is `s_meas_b63_t0_d0` (sine,
+  seed 6), at period 1989, column `cmd_pan`: −4.056416582898237·10⁻⁵ on the
+  board against −4.056416219100356·10⁻⁵ on the Mac, one float32 ulp.
+- **The earliest difference** is in the clean twins `t_random_s6_d0` and
+  `_d1`, at period 461, column `cmd_tilt`: 2.308990509902742·10⁻⁸ against
+  2.3089915757168455·10⁻⁸.
+- **Clean A is affected too.** Three twin pairs differ: random seed 6 from
+  k = 461, sine seed 3 from k = 2992, sine seed 5 from k = 1991.
+  - So the difference isn't a property of the faults. It is A's own
+    arithmetic on two platforms.
+  - Two faulted runs (`s_meas_b01_t3_d*`, random seed 6) differ before their
+    k₀ for that reason.
+- **Every difference starts in a command.** The first differing column is
+  always `cmd_pan` or `cmd_tilt`, and after that the two runs decorrelate as
+  in §4.
+- **The crash run** `s_cmd_b62_t0_d0` crashes on the board as on the Mac.
+  - The controller raises `ValueError` in `math.cos`, and `jn-sim ctl`
+    drops the connection.
+  - The simulator stops with "connection lost" after the row of k = 1061, as
+    in the local check of §7.
+  - That last row differs, though: tilt −0.0895 against −0.1502 rad. By then
+    the servo model holds values near 10³⁰⁷, where the two libraries'
+    trigonometry differs by more than an ulp.
+- **Cause: the C maths library** (`mathcheck.py`,
+  `raw/mathcheck_compare.txt`).
+  - On identical inputs, `math.sin`, `math.cos`, `math.atan` and
+    `math.atan2`, and numpy's float64 versions, differ by 1 ulp on 1–6 % of
+    inputs (`tan`: up to 3 ulp on 38 %). `np.hypot` and `np.arccos` differ
+    by 1 ulp too.
+  - `sqrt`, `math.hypot`, `radians`, `degrees` and `np.sum` are identical.
+  - A calls these functions in its pose model and pixel projection. A
+    last-bit difference there usually rounds away in the float32 command,
+    which is why 30 runs stay identical. Now and then it doesn't, and the
+    loop carries it on.
+  - The spec's §6 risk named numpy's SIMD paths, but the source here is the
+    platform's libm. The spec's premise "same Python and numpy, so
+    identical" doesn't hold across macOS and Linux.
+- **An aside.** numpy's `Generator.uniform(lo, hi)` also gave different
+  values on the two machines, unless hi − lo is a power of two. The cause
+  isn't checked: fused multiply-add in one of the builds is a guess. A
+  doesn't use it, but it spoiled the first libm check, which was rerun on
+  exact inputs.
+
+### 12.3 R7 under the weaker criterion
+
+R7.3 stopped the session after the sample, and the user decided to accept a
+weaker R7 instead of running the campaigns on the board (spec R7.5). Each run
+is classified on its own machine against that machine's twin, with the
+campaign's own code (`r7_weak.py`, `raw/r7_weak.txt`). The criterion
+was written down after the summary comparison (`raw/r7_summary_diff.txt`) and
+before the outcome classes were computed.
+
+| Check | Runs | Result |
+|---|---|---|
+| W1: completes or crashes as on the Mac, same number of periods | 57 | **57 pass** |
+| W2: single faults: same k₀, same detection (fired, latency, false alarms) | 35 | **35 pass** |
+| W2: same outcome class at b = 1.75° | 35 | **35 pass** |
+| W2: same outcome class at b = 0.1° | 35 | **31 pass, 4 fail** |
+| W3: rate runs and twins: same success, unrecovered losses, crash, invalid and clamped commands; \|Δrms\| ≤ 0.01° | 22 | **22 pass**, largest \|Δrms\| 0.0012° |
+
+- **The 4 failures are one effect.** They are `s_kf_P_b11_t8_d*` and
+  `s_kf_x_b06_t2_d*`, sine seed 4: low mantissa flips of relative size
+  about 10⁻¹³.
+  - On the Mac, their internal difference reached a command at k = 2708 and
+    the run decorrelated from its twin. That gives "degraded" at 0.1°, with
+    a largest d of 0.49°, inside the floor of §4.
+  - On the board it never reached the wire, so the run stays identical to
+    its twin and is "masked".
+  - At 0.1° such flips sit on the masked/degraded boundary, and the
+    platform's rounding decides which side they land on. That is the
+    decorrelation floor of §4.
+- **Mission metrics agree.** \|Δrms\| ≤ 0.002° in every run but one. The
+  exception is `s_cmd_b62_t1_d0`, where A's servo model is already poisoned:
+  "lost, not recovered" on both machines, but 2 losses and 9.02° RMS on the
+  board against 9 losses and 10.21° on the Mac. The tail of a poisoned run
+  isn't reproducible across libraries.
+- **What this supports.** The Mac campaigns stand for the Jetson at the
+  floor band of 1.75°, for the sample: outcome classes, detection and
+  mission metrics.
+- **What it doesn't.** Bit-for-bit identity, and classes at 0.1° on the
+  masked/degraded boundary. The 0.1° shares of §5.1 carry a platform
+  dependence of that size. This sample shows it in 4 of 35 single-fault
+  runs; the campaign-wide size isn't measured.
+
+### 12.4 R8, the detector's time on the board
+
+Six 60 s realtime `track-sine-v1` runs, detector off and on interleaved
+(0, 1, 0, 1, 0, 1), 11:16–11:23 UTC, after the reboot. The setup follows
+`docs/ctl_a.md` §8: `jn-sim ctl --controller classical --param detect=D --once`
+pinned with `taskset -c 2`, a fresh process per run, no logger during the
+runs (a read-only snapshot before each), the simulator on the Mac.
+
+| Run | detect | `ctl_us` p50 / p99 / max | misses | `rms_deg` / `max_deg` | in-FOV | detector flags |
+|---|---|---|---|---|---|---|
+| T1 | 0 | 470.9 / 545.7 / 1498 µs | 4 | 0.179 / 0.522 | 1.0 | – |
+| T2 | 1 | 490.8 / 567.5 / 914 µs | 6 | 0.176 / 0.517 | 1.0 | 0 |
+| T3 | 0 | 463.5 / 534.7 / 2257 µs | 3 | 0.182 / 0.588 | 1.0 | – |
+| T4 | 1 | 490.2 / 565.8 / 924 µs | 5 | 0.180 / 0.610 | 1.0 | 0 |
+| T5 | 0 | 466.5 / 547.6 / 773 µs | 4 | 0.181 / 0.568 | 1.0 | – |
+| T6 | 1 | 490.0 / 564.6 / 926 µs | 2 | 0.181 / 0.506 | 1.0 | 0 |
+| **pooled, off** | 0 | **466.8 / 542.3 / 2257 µs** (n 17,989) | 11 | | | |
+| **pooled, on** | 1 | **490.4 / 566.4 / 926 µs** (n 17,987) | 13 | | | |
+
+- **Δp50 = +23.5 µs (+5.0 %).** Per interleaved pair: +19.9, +26.7 and
+  +23.5 µs. No overlap: every detector-on run is slower than every off run.
+- **Comparison with T5.** A's own `ctl_us` with the detector off matches A's
+  T5 timing (465–476 µs p50, `docs/ctl_a.md` §8). No step reached 3 ms, and
+  no detection fired on the clean runs (R4.4 on the board).
+- **E_det ≈ Δp50 × 440 mW = +10.3 µJ per decision, an estimate, not a
+  measurement.** Per pair: 8.7–11.7 µJ.
+  - It assumes that A's compute power above `hold` (440 mW, `docs/ctl_a.md`
+    §9) applies to the detector's instructions too.
+  - That figure is itself derived: A's 207 µJ over its extra 0.47 ms.
+  - Measuring E_det is T8. At a round-to-round sd of 19 µJ, ±5 µJ needs
+    about 55 rounds.
+- **Misses: 24 in 36,000 periods (0.07 %),** against 0–1 per run in T5.
+  - In every miss the CMD came late on the simulator's side: send lateness
+    up to 6–22 ms in each run, the Mac's stalls.
+  - The tunnel added about 1 ms of link time: link p50 1.35–1.67 ms, p99
+    2.2–2.4 ms, against a T5 p99 of 1.4–1.7 ms.
+  - Misses don't enter `ctl_us`, which excludes missed periods as in T5.
+- **Tracking under the detector:** unchanged, `rms_deg` 0.176–0.182°.
+
+## 13. Limits
 
 - **Emulated faults.** Single bit flips in five named arrays of a Python
   controller, nothing else. The servo model, `kf_t`, the PID's output and
@@ -733,5 +935,12 @@ The twins are `t_random_s1_d0`, `t_random_s5_d1`, `t_random_s6_d0`,
 - **The Mac's load.** Its load average was 16–35 during the campaigns
   (background software). Lockstep results don't depend on load; wall and CPU
   times do.
-- **Not yet checked on the Jetson.** Identical results are expected on the
-  board (same Python and numpy), and R7 checks that.
+- **Checked on the Jetson on a sample only, and not bit for bit** (§12).
+  - 57 runs were rerun with the controller on the board; 30 are identical.
+  - The rest diverge through last-bit differences between glibc and the
+    Mac's libm, and agree under the weaker criterion of spec R7.5 at 1.75°.
+  - At 0.1°, the classes of near-masked flips depend on the platform (4 of
+    35 single-fault runs in the sample).
+  - The full campaigns weren't run on the board.
+- **The detector's energy is an estimate** from its time on the board and
+  A's compute power (§12.4), not a measurement (T8).
